@@ -323,6 +323,7 @@ class Bridge {
   immersiveOn() { return this.ctx.prefs.get('immersive', '1') === '1'; }
 
   setTheme(dark) {
+    this.ctx.prefs.put('darkTheme', dark ? '1' : '0'); // тема переживает перезапуск
     this.ctx.setNativeTheme(Boolean(dark));
   }
 

@@ -349,7 +349,11 @@ async function createWindow() {
   logLine('window created, loading ui');
   win.webContents.on('did-finish-load', () => logLine('ui loaded ok'));
   win.webContents.on('did-fail-load', (_e, code, desc, url) => logLine('ui load failed: ' + code + ' ' + desc + ' ' + url));
-  win.webContents.on('render-process-gone', (_e, d) => logLine('renderer gone: ' + JSON.stringify(d)));
+  win.webContents.on('render-process-gone', (_e, d) => {
+    logLine('renderer gone: ' + JSON.stringify(d));
+    // рендерер умер не по нашей воле — перезагружаем окно вместо белого экрана
+    if (!app.isQuitting && d && d.reason !== 'clean-exit') { try { win.webContents.reload(); } catch {} }
+  });
   win.webContents.on('console-message', (_e, level, message, line, sourceId) => {
     if (level >= 2) logLine('renderer[' + level + '] ' + message + ' (' + sourceId + ':' + line + ')');
   });

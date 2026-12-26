@@ -54,7 +54,7 @@ class LocalModel extends EventEmitter {
 
   emit2(o) { this.emit('local_model', o); }
 
-  /** Скачивает файл с докачкой, SHA-256 и PROGRESS-событиями (порт fetch()). */
+  /** Скачивает файл с докачкой (HTTP Range), SHA-256 и PROGRESS-событиями (порт fetch()). */
   async fetchFile(dstName, url, sha256, label) {
     const dir = this.modelsDir();
     fs.mkdirSync(dir, { recursive: true });
@@ -66,8 +66,15 @@ class LocalModel extends EventEmitter {
     const gen = this.generation;
     if (this.aborted) throw new Error('загрузка отменена');
     await new Promise((resolve, reject) => {
-      fetch(url, { redirect: 'follow' }).then((r) => {
+      // докачка только с Range: без него сервер вернёт файл с нуля и append исказит данные
+      const headers = have > 0 ? { Range: 'bytes=' + have + '-' } : {};
+      fetch(url, { redirect: 'follow', headers }).then((r) => {
         if (!r.ok) throw new Error('HTTP ' + r.status);
+        if (have > 0 && r.status !== 206) {
+          // сервер не поддержал Range: начинаем заново с пустого файла
+          have = 0;
+          fs.writeFileSync(part, Buffer.alloc(0));
+        }
         const out = fs.createWriteStream(part, { flags: have > 0 ? 'a' : 'w' });
         const reader = r.body.getReader();
         let got = 0;

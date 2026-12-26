@@ -72,7 +72,7 @@
   });
 
   // ---- микрофон: общий поток для распознавания и barge-in ----
-  let stream=null,asrOn=false,bargeOn=false;
+  let stream=null,asrOn=false,bargeOn=false,workletAdded=false,syncBusy=false;
 
   const WORKLET=[
     'class Capture extends AudioWorkletProcessor{',
@@ -103,6 +103,7 @@
   ].join('\n');
 
   async function syncCapture(){
+    if(syncBusy)return;
     if((asrOn||bargeOn)&&stream)return;
     if(!(asrOn||bargeOn)){
       if(stream){
@@ -113,14 +114,18 @@
       }
       return;
     }
+    syncBusy=true;
     try{
       const c=ac();
       if(!c)return;
       stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true}});
-      const blob=new Blob([WORKLET],{type:'application/javascript'});
-      const url=URL.createObjectURL(blob);
-      await c.audioWorklet.addModule(url);
-      URL.revokeObjectURL(url);
+      if(!workletAdded){
+        const blob=new Blob([WORKLET],{type:'application/javascript'});
+        const url=URL.createObjectURL(blob);
+        await c.audioWorklet.addModule(url);
+        URL.revokeObjectURL(url);
+        workletAdded=true; // повторный addModule того же кода кидает «already registered»
+      }
       node=new AudioWorkletNode(c,'liry-capture');
       node.port.onmessage=(e)=>{
         const buf=new Uint8Array(e.data);
@@ -134,6 +139,11 @@
     }catch(e){
       if(stream){stream.getTracks().forEach(t=>{try{t.stop()}catch(e2){}});stream=null}
       window.OCEvent&&OCEvent('voice_error',{message:'Нет доступа к микрофону'});
+    }finally{
+      syncBusy=false;
+      // состояние могло измениться, пока ждали getUserMedia — досинхронизируем
+      if(!(asrOn||bargeOn)&&stream){stream.getTracks().forEach(t=>{try{t.stop()}catch(e2){}});stream=null}
+      else if((asrOn||bargeOn)&&!stream){syncCapture()}
     }
   }
 

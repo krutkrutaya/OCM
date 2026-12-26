@@ -29,9 +29,16 @@ function modelDir(lang) {
     return null;
   }
   const d = path.join(asrRoot(), WHISPER_TINY.dir);
-  if (fs.existsSync(path.join(d, 'tiny-encoder.onnx')) || fs.existsSync(path.join(d, 'tiny-decoder.onnx')) ||
-      fs.existsSync(path.join(d, 'tokens.txt'))) return { kind: 'whisper', dir: d };
+  if (findSuffix(d, 'encoder.onnx') && findSuffix(d, 'decoder.onnx') && findSuffix(d, 'tokens')) {
+    return { kind: 'whisper', dir: d };
+  }
   return null;
+}
+
+function findSuffix(dir, suffix) {
+  try {
+    return fs.readdirSync(dir).some((f) => f.endsWith(suffix) && fs.statSync(path.join(dir, f)).isFile());
+  } catch { return false; }
 }
 
 class Asr extends EventEmitter {
@@ -92,7 +99,18 @@ class Asr extends EventEmitter {
 
   async startVoiceInput(lang) {
     const l = lang === 'en' ? 'en' : 'ru';
-    const m = modelDir(l);
+    let m = modelDir(l);
+    if (!m && l === 'en') {
+      // английская модель тяжёлая: при первом выборе en качаем её сами,
+      // пользователь видит состояние и не остаётся с «нет модели»
+      try {
+        await this.ensureModel('en', () => {});
+        m = modelDir('en');
+      } catch (e) {
+        this.emitEv('voice_error', { message: 'Не удалось скачать модель распознавания: ' + (e.message || e) });
+        return;
+      }
+    }
     if (!m) {
       this.emitEv('voice_error', { message: 'Нет модели распознавания для языка ' + l });
       return;
