@@ -489,6 +489,7 @@ function ctxBase() { return {}; }// порт MainActivity.watch(): расска�
   function startWatching(server) {
     let lastReady = false;
     let lastEmit = 0;
+    let lastErr = null;
     setInterval(() => {
       const r = server.state.ready;
       const now = Date.now();
