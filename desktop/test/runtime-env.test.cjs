@@ -9,8 +9,14 @@ const { Paths } = require('../main/paths.js');
 
 function tmp() {
   const userData = fs.mkdtempSync(path.join(os.tmpdir(), 'liry-env-'));
+  created.push(userData);
   return new Paths(userData, 'C:\\Users\\testuser');
 }
+
+const created = [];
+process.on('exit', () => {
+  for (const d of created) { try { fs.rmSync(d, { recursive: true, force: true }); } catch {} }
+});
 
 test('sanitizeConfig: миграция jsonc → json', () => {
   const p = tmp();

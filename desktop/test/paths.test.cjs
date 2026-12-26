@@ -9,8 +9,16 @@ const { Paths, normalizeGuest } = require('../main/paths.js');
 function mkPaths() {
   const userData = fs.mkdtempSync(path.join(os.tmpdir(), 'liry-paths-'));
   const home = 'C:\\Users\\testuser';
+  created.push(userData);
   return { p: new Paths(userData, home), userData, home };
 }
+
+const created = [];
+
+// уборка только своих папок: тесты в других процессах создают такие же
+process.on('exit', () => {
+  for (const d of created) { try { fs.rmSync(d, { recursive: true, force: true }); } catch {} }
+});
 
 test('hostPath: /root → профильный home', () => {
   const { p, userData } = mkPaths();
@@ -88,3 +96,6 @@ test('readText не отдаёт файл больше 2 МБ (паритет л
   assert.strictEqual(r.ok, false);
   assert.strictEqual(r.err, 'File is too large');
 });
+
+// за тестами не должен оставаться мусор во временных папках — mkPaths чистит
+// свои папки (см. created выше)
