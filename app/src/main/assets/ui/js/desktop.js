@@ -10,6 +10,27 @@
   // События main-процесса: preload живёт в изолированном мире и сам не видит
   // window.OCEvent — регистрируем себя обработчиком через OCEvents.
   if(window.OCEvents)window.OCEvents.setHandler((n,d)=>{try{window.OCEvent(n,d)}catch(e){console.error(n,e)}});
+
+  // Оконная механика ПК: контент съезжает под кнопки окна (как safe-area на
+  // андроиде), шапка становится зоной перетаскивания, двойной клик — максимум.
+  try{
+    document.documentElement.setAttribute('data-liry-pc','1');
+    const st=document.createElement('style');
+    st.textContent=[
+      'html[data-liry-pc]{--sai-t:40px !important}',
+      'html[data-liry-pc] #top.liry-top{-webkit-app-region:drag;pointer-events:auto}',
+      'html[data-liry-pc] #top.liry-top :is(button,input,a,textarea,select){-webkit-app-region:no-drag}',
+      'html[data-liry-pc] #banner{-webkit-app-region:no-drag}',
+    ].join('\n');
+    document.head.append(st);
+    document.addEventListener('dblclick',e=>{
+      if(e.target.closest&&e.target.closest('#top.liry-top')&&!e.target.closest('button,input,a'))D.send('win:maximize',{});
+    });
+  }catch(e){}
+
+  // События main-процесса: preload живёт в изолированном мире и сам не видит
+  // window.OCEvent — регистрируем себя обработчиком через OCEvents.
+  if(window.OCEvents)window.OCEvents.setHandler((n,d)=>{try{window.OCEvent(n,d)}catch(e){console.error(n,e)}});
   let ctx=null;
   const ac=()=>{if(!ctx){try{ctx=new (window.AudioContext||window.webkitAudioContext)()}catch(e){return null}}if(ctx&&ctx.state==='suspended')ctx.resume().catch(()=>{});return ctx};
 

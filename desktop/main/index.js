@@ -37,8 +37,6 @@ let ctx = null;
 let win = null;
 let tray = null;
 let gateKey = '';
-let lastReady = false;
-let lastErr = null;
 
 const UI_METHODS = [
   'applyAppUpdate', 'applyCoreUpdate', 'cacheMediaImage', 'cancelVoiceInput', 'cfgRead',
@@ -51,6 +49,12 @@ const UI_METHODS = [
   'startVoiceInput', 'state', 'stopVoiceInput', 'testSound', 'ttsDelete', 'ttsPrepare',
   'ttsSelect', 'ttsSpeak', 'ttsStatus', 'ttsStop', 'writeText', 'wsClose', 'wsOpen', 'wsSend',
 ];
+
+// Номер сборки: CI пишет в build-code.json перед упаковкой (локально — env).
+const BUILD_CODE = (() => {
+  try { return require('./build-code.json').code || 0; }
+  catch { return parseInt(process.env.LIRY_BUILD_CODE || '0', 10) || 0; }
+})();
 
 function emit(name, data) {
   if (win && !win.isDestroyed()) {
@@ -124,6 +128,9 @@ async function createWindow() {
 
   const net = new Net();
   net.setRespDir(respDir);
+  // порт и пароль ядра живые: состояние сервера меняется между попытками
+  Object.defineProperty(net, 'port', { get: () => server.state.port });
+  net.basic = () => server.basic();
   net.translate = (u, rawPath, body) => {
     let p = paths.translateUrl(u, rawPath);
     if (body) body = paths.translateBody(u, p.split('?')[0], body) || body;
@@ -285,7 +292,7 @@ async function createWindow() {
     mediaDir,
     assetsDir: uiDir,
     appVersion: app.getVersion(),
-    appCode: parseInt(process.env.LIRY_BUILD_CODE || '0', 10),
+    appCode: BUILD_CODE,
     emit,
     hideWindow: () => { if (win) win.hide(); },
     setNativeTheme: (dark) => {
@@ -430,6 +437,41 @@ async function createWindow() {
   });
   ipcMain.on('tts:started', (_e, { gen, id }) => tts.rendererStarted(gen, id));
   ipcMain.on('tts:done', () => tts.rendererStopped());
+  ipcMain.on('win:maximize', () => {
+    if (!win || win.isDestroyed()) return;
+    win.isMaximized() ? win.unmaximize() : win.maximize();
+    saveBounds();
+  });
+
+  // Контекстное меню ПК: правый клик по тексту — вырезать/копировать/вставить
+  win.webContents.on('context-menu', (_e, props) => {
+    const items = [];
+    if (props.isEditable) {
+      if (props.editFlags.canCut) items.push({ label: 'Вырезать', role: 'cut' });
+      if (props.editFlags.canCopy) items.push({ label: 'Копировать', role: 'copy' });
+      if (props.editFlags.canPaste) items.push({ label: 'Вставить', role: 'paste' });
+      if (props.editFlags.canSelectAll) items.push({ label: 'Выделить всё', role: 'selectAll' });
+    } else if (props.selectionText) {
+      items.push({ label: 'Копировать', role: 'copy' });
+    }
+    if (items.length) Menu.buildFromTemplate(items).popup({ window: win });
+  });
+
+  // Горячие клавиши ПК: F5/Ctrl+R — обновить, Ctrl+плюс/минус/0 — масштаб
+  win.webContents.on('before-input-event', (_e, input) => {
+    if (input.type !== 'keyDown') return;
+    const ctrl = input.control;
+    if (input.key === 'F5' || (ctrl && !input.shift && !input.alt && (input.key === 'r' || input.key === 'R'))) {
+      try { win.webContents.reload(); } catch {}
+      return;
+    }
+    if (ctrl && !input.shift && !input.alt) {
+      const z = win.webContents.getZoomFactor();
+      if (input.key === '+' || input.key === '=') { win.webContents.setZoomFactor(Math.min(2, z + 0.1)); return; }
+      if (input.key === '-' || input.key === '_') { win.webContents.setZoomFactor(Math.max(0.5, z - 0.1)); return; }
+      if (input.key === '0') { win.webContents.setZoomFactor(1); return; }
+    }
+  });
 
   ctx = { prefs, paths, net, server, ui, tts, asr, notifier, openapp, localModel, bridge, uiPort, uiDir, respDir, previewDir, mediaDir, logFile: path.join(usersFiles, 'server.log') };
   ctx.onlineKnown = true;
@@ -441,19 +483,29 @@ async function createWindow() {
 }
 
 function ctxBase() { return {}; }// порт MainActivity.watch(): рассказываем UI о состоянии сервера
-function startWatching(server) {
-  setInterval(() => {
-    const r = server.state.ready;
-    if (r !== lastReady) {
-      lastReady = r;
-      emit('server', { ready: r });
-      if (r) emit('ready', {});
-    }
-    const e = !r ? server.state.error : null;
-    if (!r && e && e !== lastErr) { lastErr = e; emit('boot', { error: e }); }
-    if (e === null) lastErr = null;
-  }, 1000);
-}
+  // UI может войти в чат ПОЗЖЕ события 'server' (онбординг): пока ядро готово,
+  // повторяем 'server' каждые 3с — обработчик app.js обновит S.up и разлочит
+  // композер, как только build() случится.
+  function startWatching(server) {
+    let lastReady = false;
+    let lastEmit = 0;
+    setInterval(() => {
+      const r = server.state.ready;
+      const now = Date.now();
+      if (r !== lastReady) {
+        lastReady = r;
+        lastEmit = now;
+        emit('server', { ready: r });
+        if (r) emit('ready', {});
+      } else if (r && now - lastEmit > 3000) {
+        lastEmit = now;
+        emit('server', { ready: true });
+      }
+      const e = !r ? server.state.error : null;
+      if (!r && e && e !== lastErr) { lastErr = e; emit('boot', { error: e }); }
+      if (e === null) lastErr = null;
+    }, 1000);
+  }
 
 // порт OpenCodeService.onEvent: события ядра → уведомления
 const hidden = new Set();

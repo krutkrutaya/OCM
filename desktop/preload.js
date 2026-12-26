@@ -45,7 +45,7 @@ contextBridge.exposeInMainWorld('OCEvents', {
 
 // Каналы рендерера: воспроизведение/запись звука и чимы (desktop.js).
 const RENDERER_CHANNELS = ['tts_audio_play', 'tts_audio_stop', 'chime', 'barge_start', 'barge_stop', 'voice_capture_start', 'voice_capture_stop'];
-const MAIN_CHANNELS = ['tts:started', 'tts:done', 'voice:pcm'];
+const MAIN_CHANNELS = ['tts:started', 'tts:done', 'voice:pcm', 'win:maximize'];
 contextBridge.exposeInMainWorld('LiryDesktop', {
   on(channel, cb) {
     if (!RENDERER_CHANNELS.includes(channel)) return () => {};
