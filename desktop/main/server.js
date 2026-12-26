@@ -81,6 +81,7 @@ class Server extends EventEmitter {
       const logFile = this.ctx.logFile;
       try {
         if (this.logStream) { try { this.logStream.end(); } catch {} }
+        fs.mkdirSync(path.dirname(logFile), { recursive: true });
         this.logStream = fs.createWriteStream(logFile, { flags: 'w' });
         proc.stdout.on('data', (d) => { try { this.logStream.write(d); } catch {} });
         proc.stderr.on('data', (d) => { try { this.logStream.write(d); } catch {} });
