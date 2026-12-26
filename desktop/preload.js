@@ -19,29 +19,29 @@ contextBridge.exposeInMainWorld('OCG', {
   },
 });
 
-// События могут прийти раньше, чем native.js определит window.OCEvent:
-// буферизуем и проматываем, как только глобал появится.
+// События могут прийти раньше, чем native.js определит window.OCEvent. С
+// contextIsolation preload видит СВОЙ window: globals страницы из него не видны,
+// поэтому обработчик страница регистрирует сама через OCEvents.setHandler
+// (contextBridge умеет прокидывать функции между мирами).
 const pending = [];
-let hooked = false;
+let handler = null;
 ipcRenderer.on('oc-event', (_e, name, data) => {
-  if (typeof window.OCEvent === 'function') {
-    try { window.OCEvent(name, data); } catch (err) { console.error(name, err); }
+  if (handler) {
+    try { handler(name, data); } catch (err) { console.error(name, err); }
   } else {
     pending.push([name, data]);
   }
 });
-function flush() {
-  if (hooked || typeof window.OCEvent !== 'function') return;
-  hooked = true;
-  const q = pending.splice(0, pending.length);
-  for (const [n, d] of q) {
-    try { window.OCEvent(n, d); } catch (err) { console.error(n, err); }
-  }
-}
-// capture: сработает до страницных скриптов на DOMContentLoaded
-document.addEventListener('DOMContentLoaded', flush, true);
-const t = setInterval(flush, 120);
-setTimeout(() => clearInterval(t), 60000);
+contextBridge.exposeInMainWorld('OCEvents', {
+  // страница вызывает это из desktop.js, как только определит window.OCEvent
+  setHandler(fn) {
+    handler = fn;
+    const q = pending.splice(0, pending.length);
+    for (const [n, d] of q) {
+      try { fn(n, d); } catch (err) { console.error(n, err); }
+    }
+  },
+});
 
 // Каналы рендерера: воспроизведение/запись звука и чимы (desktop.js).
 const RENDERER_CHANNELS = ['tts_audio_play', 'tts_audio_stop', 'chime', 'barge_start', 'barge_stop', 'voice_capture_start', 'voice_capture_stop'];

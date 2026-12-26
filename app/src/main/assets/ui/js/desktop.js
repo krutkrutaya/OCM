@@ -6,6 +6,10 @@
 (function(){
   if(!window.LiryDesktop)return;
   const D=window.LiryDesktop;
+
+  // События main-процесса: preload живёт в изолированном мире и сам не видит
+  // window.OCEvent — регистрируем себя обработчиком через OCEvents.
+  if(window.OCEvents)window.OCEvents.setHandler((n,d)=>{try{window.OCEvent(n,d)}catch(e){console.error(n,e)}});
   let ctx=null;
   const ac=()=>{if(!ctx){try{ctx=new (window.AudioContext||window.webkitAudioContext)()}catch(e){return null}}if(ctx&&ctx.state==='suspended')ctx.resume().catch(()=>{});return ctx};
 
