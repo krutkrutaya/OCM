@@ -155,6 +155,12 @@ class Server extends EventEmitter {
       DISABLE_TELEMETRY: '1',
       DO_NOT_TRACK: '1',
     };
+    // мусор родительского окружения ломает ядро: NODE_OPTIONS может нести флаги
+    // не для Bun, ELECTRON_* — для утилитарных процессов Electron
+    delete env.NODE_OPTIONS;
+    delete env.ELECTRON_RUN_AS_NODE;
+    delete env.ELECTRON_NO_ATTACH_CONSOLE;
+    delete env.ELECTRON_FIRST_RUN;
     delete env.HOMEDRIVE;
     delete env.HOMEPATH;
     const proc = spawn(exe, ['serve', '--hostname', '127.0.0.1', '--port', String(port)], {

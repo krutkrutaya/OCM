@@ -98,6 +98,9 @@ jobs:
         working-directory: desktop
         run: npm ci
 
+      - name: Build code (номер прогона внутрь приложения для сравнения обновлений)
+        run: node -e "require('fs').writeFileSync('desktop/main/build-code.json', JSON.stringify({code: Number(process.env.GITHUB_RUN_NUMBER)||0}))"
+
       - name: Build (portable + installer)
         working-directory: desktop
         run: npx electron-builder --win portable nsis

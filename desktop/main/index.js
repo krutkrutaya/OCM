@@ -407,7 +407,7 @@ async function createWindow() {
       { type: 'separator' },
       { label: 'Выход', click: () => { app.isQuitting = true; app.quit(); } },
     ]));
-    tray.on('click', () => { win.show(); win.focus(); });
+    tray.on('click', () => { if (win && !win.isDestroyed()) { win.show(); win.focus(); } });
   } catch {}
 
   // ---- IPC ----

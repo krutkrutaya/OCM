@@ -68,7 +68,7 @@ class LocalModel extends EventEmitter {
     await new Promise((resolve, reject) => {
       // докачка только с Range: без него сервер вернёт файл с нуля и append исказит данные
       const headers = have > 0 ? { Range: 'bytes=' + have + '-' } : {};
-      fetch(url, { redirect: 'follow', headers }).then((r) => {
+      fetch(url, { redirect: 'follow', headers, signal: AbortSignal.timeout(30 * 60 * 1000) }).then((r) => {
         if (!r.ok) throw new Error('HTTP ' + r.status);
         if (have > 0 && r.status !== 206) {
           // сервер не поддержал Range: начинаем заново с пустого файла

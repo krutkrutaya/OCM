@@ -39,7 +39,7 @@ async function latestCore() {
 }
 
 async function fetchTo(url, dst, progress) {
-  const r = await fetch(url, { headers: ghHeaders(), redirect: 'follow' });
+  const r = await fetch(url, { headers: ghHeaders(), redirect: 'follow', signal: AbortSignal.timeout(15 * 60 * 1000) });
   if (!r.ok) throw new Error('HTTP ' + r.status);
   const total = parseInt(r.headers.get('content-length') || '0', 10) || 1;
   const out = require('fs').createWriteStream(dst);
