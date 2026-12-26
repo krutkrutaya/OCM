@@ -24,12 +24,21 @@ test('BUILTIN GGUF совпадает с local-model.sh (url + sha256)', () => {
 });
 
 // prefs: гости как в MainActivity
+function mkPaths() {
+  const userData = fs.mkdtempSync(path.join(os.tmpdir(), 'liry-paths-'));
+  createdDirs.push(userData);
+  return new Paths(userData, 'C:\\Users\\testuser');
+}
+const createdDirs = [];
+process.on('exit', () => { for (const d of createdDirs) { try { fs.rmSync(d, { recursive: true, force: true }); } catch {} } });
+
 test('randomGuest/ensureUid создают изолированный профиль', () => {
   const os = require('os');
   const path = require('path');
   const fs = require('fs');
   const { Prefs, randomGuest, ensureUid } = require('../main/prefs.js');
   const userData = fs.mkdtempSync(path.join(os.tmpdir(), 'liry-prefs-'));
+  createdDirs.push(userData);
   const prefs = new Prefs(userData);
   assert.strictEqual(prefs.get('uid'), '');
   const uid = ensureUid(prefs);

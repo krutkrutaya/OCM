@@ -8,8 +8,12 @@ const { prepareWebPreview } = require('../main/previews.js');
 const { Paths } = require('../main/paths.js');
 const { injectShim } = require('../main/ui-server.js');
 
+const createdDirs = [];
+process.on('exit', () => { for (const d of createdDirs) { try { fs.rmSync(d, { recursive: true, force: true }); } catch {} } });
+
 test('prepareWebPreview: авто-поиск последнего HTML и HUD без index.html', () => {
   const userData = fs.mkdtempSync(path.join(os.tmpdir(), 'liry-prev-'));
+  createdDirs.push(userData);
   const paths = new Paths(userData, 'C:\\Users\\testuser');
   const proj = path.join(paths.hostPath('u', '/root'), 'site');
   fs.mkdirSync(proj, { recursive: true });
@@ -36,6 +40,7 @@ test('injectShim подставляет storage-shim после <head>', () => {
 test('UiServer отдаёт статику, /_resp и /_media, не выходя за корень', async () => {
   const { UiServer } = require('../main/ui-server.js');
   const userData = fs.mkdtempSync(path.join(os.tmpdir(), 'liry-ui-'));
+  createdDirs.push(userData);
   const uiDir = path.join(userData, 'ui');
   fs.mkdirSync(uiDir, { recursive: true });
   fs.writeFileSync(path.join(uiDir, 'index.html'), '<html>ui</html>');
