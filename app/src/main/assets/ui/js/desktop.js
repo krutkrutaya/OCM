@@ -15,17 +15,49 @@
   // андроиде), шапка становится зоной перетаскивания, двойной клик — максимум.
   try{
     document.documentElement.setAttribute('data-liry-pc','1');
+    document.documentElement.dataset.tab='chat';
     const st=document.createElement('style');
     st.textContent=[
       'html[data-liry-pc]{--sai-t:40px !important}',
-      'html[data-liry-pc] #top.liry-top{-webkit-app-region:drag;pointer-events:auto}',
+      'html[data-liry-pc] #top.liry-top{-webkit-app-region:drag;pointer-events:auto;left:72px}',
       'html[data-liry-pc] #top.liry-top :is(button,input,a,textarea,select){-webkit-app-region:no-drag}',
-      'html[data-liry-pc] #banner{-webkit-app-region:no-drag}',
+      'html[data-liry-pc] #banner{-webkit-app-region:no-drag;left:72px}',
+
+      // ---- раскладка ПК: рейка слева, чат по центру, док справа ----
+      'html[data-liry-pc] #bottom-bar{left:8px;top:50%;bottom:auto;transform:translateY(-50%);flex-direction:column;padding:8px 5px;width:56px;border-radius:20px;border:1px solid var(--line);box-shadow:0 8px 28px rgba(0,0,0,.16)}',
+      'html[data-liry-pc] .glass-tabs{flex-direction:column;width:46px;gap:2px;max-width:none}',
+      'html[data-liry-pc] .glass-tab{padding:11px 0;justify-content:center}',
+      'html[data-liry-pc] .glass-tab .tab-dot{left:50%;transform:translateX(-50%);bottom:6px}',
+      'html[data-liry-pc] #main{margin-left:72px;display:flex !important;align-items:stretch}',
+      'html[data-liry-pc] #pane-chat{display:flex !important;flex:1 1 auto;min-width:0}',
+      'html[data-liry-pc] #pane-side{display:flex !important;flex:0 0 clamp(320px,34%,520px);border-left:1px solid var(--line)}',
+      'html[data-liry-pc] #pane-files,html[data-liry-pc] #pane-news{flex:1 1 auto;min-width:0}',
+      'html[data-liry-pc][data-tab="files"] #pane-files{display:flex !important}',
+      'html[data-liry-pc][data-tab="files"] #pane-chat{display:none !important}',
+      'html[data-liry-pc][data-tab="news"] #pane-news{display:flex !important}',
+      'html[data-liry-pc][data-tab="news"] #pane-chat{display:none !important}',
+
+      // ---- чат по центру, шире и читабельнее, как на десктопных мессенджерах ----
+      'html[data-liry-pc] #msgs{max-width:900px;margin:0 auto;width:100%}',
+      'html[data-liry-pc] #composer{max-width:900px;margin:0 auto;width:100%}',
     ].join('\n');
     document.head.append(st);
     document.addEventListener('dblclick',e=>{
       if(e.target.closest&&e.target.closest('#top.liry-top')&&!e.target.closest('button,input,a'))D.send('win:maximize',{});
     });
+
+    // вкладка для раскладки: оборачиваем OCM.setTab, когда он появится
+    const wrapTab=setInterval(()=>{
+      const O2=window.OCM;
+      if(O2&&O2.setTab&&!O2.setTab.__pc){
+        const orig=O2.setTab.bind(O2);
+        const wrapped=t=>{orig(t);document.documentElement.dataset.tab=t||'chat'};
+        wrapped.__pc=1;
+        O2.setTab=wrapped;
+        clearInterval(wrapTab);
+      }
+    },300);
+    setTimeout(()=>clearInterval(wrapTab),30000);
   }catch(e){}
 
   // События main-процесса: preload живёт в изолированном мире и сам не видит

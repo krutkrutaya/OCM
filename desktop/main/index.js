@@ -328,12 +328,12 @@ async function createWindow() {
   nativeTheme.themeSource = dark0 ? 'dark' : 'light';
   const bounds = prefs.data['win:bounds'] || {};
   win = new BrowserWindow({
-    width: bounds.width || 1180,
-    height: bounds.height || 780,
+    width: bounds.width || 1280,
+    height: bounds.height || 820,
     x: bounds.x,
     y: bounds.y,
-    minWidth: 480,
-    minHeight: 360,
+    minWidth: 1024,
+    minHeight: 640,
     backgroundColor: dark0 ? '#0d0d10' : '#f3f3f6',
     title: 'Liry Code',
     autoHideMenuBar: true,
