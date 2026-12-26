@@ -96,7 +96,7 @@ class Net extends EventEmitter {
 
   // ---- SSE /global/event, автопереподключение ----
   sseStart() {
-    this.sseStop();
+    if (this.sseAbort) return; // уже подключены/подключаемся: повторные вызовы не рвут поток
     const gen = ++this.sseGen;
     const loop = async () => {
       while (gen === this.sseGen) {
@@ -124,6 +124,7 @@ class Net extends EventEmitter {
             }
           }
         } catch {}
+        this.sseAbort = null;
         if (gen === this.sseGen) {
           this.emit('event', 'sse', { t: 'close' });
           await new Promise((res) => setTimeout(res, 1500));

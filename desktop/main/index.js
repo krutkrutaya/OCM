@@ -497,7 +497,7 @@ function ctxBase() { return {}; }// порт MainActivity.watch(): расска�
         lastEmit = now;
         emit('server', { ready: r });
         if (r) emit('ready', {});
-      } else if (r && now - lastEmit > 3000) {
+      } else if (r && now - lastEmit > 5000) {
         lastEmit = now;
         emit('server', { ready: true });
       }
