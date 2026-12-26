@@ -9,6 +9,7 @@ const os = require('os');
 const { EventEmitter } = require('events');
 const { EdgeTts, VOICE_LABEL } = require('./edge-tts');
 const piperMod = require('./piper');
+const { Piper } = piperMod;
 const updaterMod = require('./updater');
 
 const MALE_MARKERS = ['dmitri', 'ruslan'];
