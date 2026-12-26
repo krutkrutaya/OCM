@@ -305,7 +305,6 @@ async function createWindow() {
     coreVersion,
     logFile: path.join(usersFiles, 'server.log'),
   });
-  ctx.bridge = bridge;
 
   net.on('http', (o) => emit('http', o));
   net.on('exthttp', (o) => emit('exthttp', o));
