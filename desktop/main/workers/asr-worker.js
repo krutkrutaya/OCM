@@ -84,6 +84,16 @@ function decodeStream() {
   return (r && r.text ? r.text : '').trim();
 }
 
+/** whisper офлайн: стрим сэмплов → decode → текст. */
+function decodeWhisper(samplesF32) {
+  if (!samplesF32 || !samplesF32.length) return '';
+  const s = offline.createStream();
+  s.acceptWaveform({ samples: samplesF32, sampleRate: 16000 });
+  offline.decode(s);
+  const r = offline.getResult(s);
+  return (r && r.text ? r.text : '').trim();
+}
+
 process.parentPort.on('message', (e) => {
   const m = e.data;
   try {
@@ -143,8 +153,7 @@ process.parentPort.on('message', (e) => {
         if (enTotal >= 16000 * 6) {
           const win = concat(enBuf);
           const tail = win.subarray(Math.max(0, win.length - 16000 * 6));
-          const r = offline.decode({ samples: tail, sampleRate: 16000 });
-          const text = (r && r.text ? r.text : '').trim();
+          const text = decodeWhisper(tail);
           if (text) post({ type: 'partial', text });
           enBuf = [tail.subarray(Math.max(0, tail.length - 16000))];
           enTotal = enBuf[0].length;
@@ -161,8 +170,7 @@ process.parentPort.on('message', (e) => {
           stream = recognizer.createStream();
         } else if (mode === 'whisper' && offline) {
           const all = concat(enBuf);
-          const r = offline.decode({ samples: all, sampleRate: 16000 });
-          post({ type: 'final', text: (r && r.text ? r.text : '').trim() });
+          post({ type: 'final', text: decodeWhisper(all) });
           enBuf = [];
           enTotal = 0;
         }
