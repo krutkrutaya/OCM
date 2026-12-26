@@ -175,9 +175,7 @@ async function createWindow() {
     if (win) { win.show(); win.focus(); }
   });
 
-  const openapp = new OpenApp(paths, uid, (t) => {
-    try { emit('toast', { text: t }); } catch {}
-  });
+  const openapp = new OpenApp(paths, uid, null);
   openapp.on('openpreview', (target) => {
     const url = bridge.preparePreview(target);
     emit('preview', { path: target, url });
