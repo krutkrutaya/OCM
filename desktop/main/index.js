@@ -352,7 +352,9 @@ async function createWindow() {
   if (bounds.maximized) win.maximize();
   win.loadURL('http://127.0.0.1:' + uiPort + '/index.html');
   logLine('window created, loading ui');
-  win.webContents.on('did-finish-load', () => logLine('ui loaded ok'));
+  win.webContents.on('did-finish-load', () => { logLine('ui loaded ok'); emit('pc-fullscreen', { on: win.isFullScreen() }); });
+  win.on('enter-full-screen', () => emit('pc-fullscreen', { on: true }));
+  win.on('leave-full-screen', () => emit('pc-fullscreen', { on: false }));
   win.webContents.on('did-fail-load', (_e, code, desc, url) => logLine('ui load failed: ' + code + ' ' + desc + ' ' + url));
   win.webContents.on('render-process-gone', (_e, d) => {
     logLine('renderer gone: ' + JSON.stringify(d));
