@@ -388,6 +388,7 @@ O.openCustomProvider=(parentSheet,editPid)=>{
           manualInp.value=ms.join(', ');
           sel.clear();ms.forEach(m=>sel.add(m));
           renderCheckboxes();
+          loadCapsFrom(def);
           statusBox.textContent='Загружено в форму: '+pid+' ('+ms.length+' моделей).';
           O.toast('Загружено в форму: '+pid,1200);
         }},O.icon('edit')),
@@ -603,6 +604,39 @@ O.openCustomProvider=(parentSheet,editPid)=>{
     v=>{markFree=v}
   );
 
+  // Что «видит» модель: текст всегда включён, остальное — чипами.
+  // Сохраняется в opencode.json: models.<id>.modalities.input + attachment.
+  const caps={image:true,video:false,pdf:true,audio:false};
+  const CAP_CHIPS=[
+    ['image',O.tr('Images','Картинки'),'image'],
+    ['video',O.tr('Video','Видео'),'video'],
+    ['pdf',O.tr('Documents','Документы'),'doc'],
+    ['audio',O.tr('Audio','Аудио'),'mic']
+  ];
+  const capRow=h('div',{class:'preset-strip',style:{padding:'2px 0'}});
+  CAP_CHIPS.forEach(([k,label,ic])=>{
+    const chip=h('button',{class:'preset-chip'+(caps[k]?' on':''),type:'button',
+      onclick:()=>{caps[k]=!caps[k];chip.classList.toggle('on',caps[k])}},O.icon(ic),h('span',null,label));
+    chip._cap=k;
+    capRow.append(chip);
+  });
+  const loadCapsFrom=def=>{
+    try{
+      const ms=Object.values((def&&def.models)||{});
+      const m=ms[0]||{};
+      const inp=m.modalities&&m.modalities.input;
+      if(Array.isArray(inp)){
+        caps.image=inp.includes('image');caps.video=inp.includes('video');
+        caps.pdf=inp.includes('pdf');caps.audio=inp.includes('audio');
+      }
+      capRow.querySelectorAll('.preset-chip').forEach(c=>c.classList.toggle('on',!!caps[c._cap]));
+    }catch(e){}
+  };
+  if(existingDef)loadCapsFrom(existingDef);
+  const capCard=h('div',{class:'group-card',style:{marginTop:'10px'}},
+    h('div',{style:{fontSize:'12.5px',color:'var(--mut)',margin:'0 0 6px'}},O.tr('What the model can see (besides text)','Что видит модель (кроме текста)')),
+    capRow);
+
   const RESERVED_PIDS=new Set(['opencode','openai','anthropic','google','openrouter','deepseek','groq','xai','mistral','together','fireworks','cerebras','nvidia','huggingface','github-copilot','azure','amazon-bedrock']);
 
   const saveBtn=h('button',{class:'btn pri wide',style:{marginTop:'12px'},onclick:async()=>{
@@ -625,11 +659,14 @@ O.openCustomProvider=(parentSheet,editPid)=>{
       return O.toast('Укажите хотя бы одну модель (прозвоните API или впишите ID модели вручную)');
     }
 
+    const inputCaps=['text'];
+    ['image','video','pdf','audio'].forEach(k=>{if(caps[k])inputCaps.push(k)});
     const mo={};
     [...new Set(finalMids)].forEach(mid=>{
       const entry={
         name:mid,
-        attachment:true,
+        attachment:inputCaps.length>1,
+        modalities:{input:inputCaps, output:['text']},
         tool_call:true,
         temperature:true,
         limit:{context:128000,output:8192}
@@ -697,6 +734,7 @@ O.openCustomProvider=(parentSheet,editPid)=>{
     statusBox,
     modelList,
     h('div',{class:'group-card',style:{marginTop:'10px',marginBottom:'10px'}},freeToggle),
+    capCard,
     saveBtn),{hud:true,full:true});
 };
 

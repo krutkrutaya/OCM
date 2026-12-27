@@ -29,6 +29,7 @@
       '  --sai-t:34px !important;',
       '  --pc-rail:0px; --pc-sess:clamp(204px,16vw,264px); --pc-files:clamp(188px,15vw,244px); --pc-side:clamp(280px,24vw,384px);',
       '  --pc-ease:cubic-bezier(.2,.7,.2,1);',
+      '  --pc-spring:cubic-bezier(.3,1.35,.5,1);',
       '}',
       'html[data-liry-pc][data-theme] *{scrollbar-width:thin;scrollbar-color:var(--line) transparent}',
       '@keyframes pcInL{from{opacity:0;transform:translateX(-14px)}to{opacity:1;transform:none}}',
@@ -131,7 +132,10 @@
       'html[data-liry-pc][data-theme] .hub-card:active{transform:scale(.96) !important}',
       // на ПК композер в потоке — градиентная «шторка» над ним не нужна (это она висела белой полосой над Tasks)
       'html[data-liry-pc][data-theme] #composer::before{display:none !important}',
-      'html[data-liry-pc][data-theme] #pane-chat :is(.msg,.cbox,.hub-hello){animation:pcRise .22s ease both}',
+      'html[data-liry-pc][data-theme] #pane-chat :is(.cbox,.hub-hello){animation:pcRise .22s ease both}',
+      // сообщения появляются с лёгким подъёмом и масштабом
+      '@keyframes pcMsgIn{from{opacity:0;transform:translateY(10px) scale(.985)}to{opacity:1;transform:none}}',
+      'html[data-liry-pc][data-theme] #msgs>.msg,html[data-liry-pc][data-theme] #msgs>.empty{animation:pcMsgIn .28s var(--pc-ease) both}',
 
       // сессии (как в мокапе: поиск, чёрная кнопка, профиль внизу)
       'html[data-liry-pc][data-theme] .pc-s-search{display:flex;align-items:center;gap:8px;padding:9px 12px;border-radius:999px;background:var(--bg2);color:var(--mut);font:500 13px var(--lc-font,inherit);margin-bottom:10px}',
@@ -195,18 +199,33 @@
       'html[data-liry-pc][data-theme] #tree .tn:hover,html[data-liry-pc][data-theme] #tree .modern-tree .li:hover{background:var(--bg3);transform:translateX(1px)}',
       'html[data-liry-pc][data-theme] #pane-side .side-pane.show{animation:pcFade .2s ease both}',
       'html[data-liry-pc][data-theme] #side-tabs button{transition:color .16s,box-shadow .2s var(--pc-ease)}',
-      // общие анимации: мягкое нажатие и подъём при наведении для всех кнопок интерфейса
-      'html[data-liry-pc][data-theme] button{transition:transform .16s var(--pc-ease),background-color .18s,color .18s,border-color .18s,opacity .18s}',
-      'html[data-liry-pc][data-theme] :is(.btn,.ibtn,.attach-btn,.hud-pill,.hud-icon-btn,.pc-s-ren):hover{transform:translateY(-1px)}',
-      'html[data-liry-pc][data-theme] button:not(.pc-winbtn):not(.pc-sess):not(.pc-tgl):not(.hub-card):not(#send):active{transform:scale(.95)}',
-      'html[data-liry-pc][data-theme] #top .pill-ibtn:hover{transform:translateY(-1px) scale(1.06)}',
+      // общие анимации: пружинистое нажатие и подъём при наведении для всех кнопок интерфейса
+      'html[data-liry-pc][data-theme] button{transition:transform .2s var(--pc-spring),background-color .18s,color .18s,border-color .18s,opacity .18s}',
+      'html[data-liry-pc][data-theme] :is(.btn,.ibtn,.attach-btn,.hud-pill,.hud-icon-btn,.pc-s-ren):hover{transform:translateY(-1.5px)}',
+      'html[data-liry-pc][data-theme] button:not(.pc-winbtn):not(.pc-sess):not(.pc-tgl):not(.hub-card):not(#send):active{transform:scale(.93)}',
+      'html[data-liry-pc][data-theme] #top .pill-ibtn:hover{transform:translateY(-1.5px) scale(1.08)}',
+      'html[data-liry-pc][data-theme] #top .pill-ibtn:active{transform:scale(.86) !important}',
       'html[data-liry-pc][data-theme] #side-tabs button:hover,html[data-liry-pc][data-theme] .pc-s-tools button:hover{color:var(--fg)}',
-      'html[data-liry-pc][data-theme] .pc-s-tools button:active{transform:scale(.92)}',
-      // появление иерархии/команд — лёгкий слайд с масштабом
-      '@keyframes pcPanelL{from{opacity:0;transform:translateX(-18px) scale(.985)}to{opacity:1;transform:none}}',
-      '@keyframes pcPanelR{from{opacity:0;transform:translateX(18px) scale(.985)}to{opacity:1;transform:none}}',
-      'html[data-liry-pc][data-theme] #pane-files{animation:pcPanelL .26s var(--pc-ease) both !important}',
-      'html[data-liry-pc][data-theme] #pane-side{animation:pcPanelR .26s var(--pc-ease) both !important}',
+      'html[data-liry-pc][data-theme] .pc-s-tools button:active{transform:scale(.9)}',
+      'html[data-liry-pc][data-theme] .pc-s-new:hover{transform:translateY(-2px)}',
+      'html[data-liry-pc][data-theme] .pc-s-new:active{transform:scale(.96)}',
+      // карточки: подъём и лёгкий поворот иконки
+      'html[data-liry-pc][data-theme] .hub-card:hover{transform:translateY(-3px) scale(1.012) !important}',
+      'html[data-liry-pc][data-theme] .hub-card:hover .hub-ic{transform:scale(1.1) rotate(-6deg)}',
+      'html[data-liry-pc][data-theme] .hub-ic{transition:transform .22s var(--pc-spring)}',
+      // Лири тихонько «дышит» в ожидании
+      '@keyframes pcBreathe{0%,100%{transform:translateY(0)}50%{transform:translateY(-3px)}}',
+      'html[data-liry-pc][data-theme] .liry .liry-ring{animation:pcBreathe 4.5s ease-in-out infinite}',
+      'html[data-liry-pc][data-theme] .liry:hover .liry-ring{animation-play-state:paused}',
+      // кнопка отправки «выпрыгивает», когда появляется текст
+      '@keyframes pcSendPop{0%{transform:scale(.7);opacity:.4}60%{transform:scale(1.12)}100%{transform:scale(1);opacity:1}}',
+      'html[data-liry-pc][data-theme] #composer #send.ready{animation:pcSendPop .3s var(--pc-spring)}',
+      // появление иерархии/команд — пружинистый слайд с масштабом
+      '@keyframes pcPanelL{from{opacity:0;transform:translateX(-20px) scale(.985)}to{opacity:1;transform:none}}',
+      '@keyframes pcPanelR{from{opacity:0;transform:translateX(20px) scale(.985)}to{opacity:1;transform:none}}',
+      'html[data-liry-pc][data-theme] #pane-files{animation:pcPanelL .34s cubic-bezier(.2,.9,.25,1.05) both !important}',
+      'html[data-liry-pc][data-theme] #pane-side{animation:pcPanelR .34s cubic-bezier(.2,.9,.25,1.05) both !important}',
+      'html[data-liry-pc][data-theme] #tree .tn:hover,html[data-liry-pc][data-theme] #tree .modern-tree .li:hover{transform:translateX(2px)}',
     ].join('\n');
     document.head.append(st);
 
