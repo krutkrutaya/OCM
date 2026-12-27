@@ -93,6 +93,9 @@ struct App {
     win: Mutex<Option<tauri::WebviewWindow>>,
     handle: Mutex<Option<tauri::AppHandle>>,
     tts: Mutex<TtsState>,
+    vc: std::sync::atomic::AtomicBool,
+    lm: Mutex<Option<Child>>,
+    lm_gen: std::sync::atomic::AtomicU64,
 }
 
 type WsMap = Mutex<HashMap<String, Sender<tungstenite::Message>>>;
@@ -232,7 +235,7 @@ fn start_server(app: Arc<App>, uid: String) {
             let log_path = app.files_dir(&uid).join("server.log");
             let _ = fs::create_dir_all(log_path.parent().unwrap());
             let log = fs::File::create(&log_path).ok();
-            let child = Command::new(&app.core_exe)
+            let child = Command::new(core_path_of(&app))
                 .arg("serve").arg("--hostname").arg("127.0.0.1").arg("--port").arg(port.to_string())
                 .current_dir(&home)
                 .env_clear()
@@ -353,13 +356,36 @@ fn ensure_defaults(app: &App, uid: &str) {
 fn json_str(v: &Value) -> String { v.as_str().map(|s| s.to_string()).unwrap_or_default() }
 fn arg(args: &[Value], i: usize) -> String { args.get(i).map(json_str).unwrap_or_default() }
 
+// Разбор allowlist-идентификатора локальной модели: hf|sdhf:owner/repo:file.gguf:sha256
+struct RegexShim;
+impl RegexShim {
+    fn ok_char(c: char) -> bool { c.is_ascii_alphanumeric() || c == '.' || c == '_' || c == '-' }
+    fn parse(id: &str) -> Option<(String, Vec<String>)> {
+        let (kind, rest) = match id.split_once(':') { Some(x) => x, None => return None };
+        if kind != "hf" && kind != "sdhf" { return None; }
+        let parts: Vec<&str> = rest.split(':').collect();
+        if parts.len() != 3 { return None; }
+        let repo = parts[0];
+        let mut rs = repo.splitn(2, '/');
+        let owner = rs.next()?; let name = rs.next()?;
+        let seg_ok = |s: &str| !s.is_empty() && s.chars().next().map(|c| c.is_ascii_alphanumeric()).unwrap_or(false) && s.len() <= 96 && s.chars().all(RegexShim::ok_char);
+        if !seg_ok(owner) || !seg_ok(name) { return None; }
+        let file = parts[1];
+        if file.len() > 120 || file.chars().next().map(|c| c.is_ascii_alphanumeric()).unwrap_or(false) == false { return None; }
+        if !(file.ends_with(".gguf") || file.ends_with(".safetensors")) || !file.chars().all(RegexShim::ok_char) { return None; }
+        let sha = parts[2];
+        if sha.len() != 64 || !sha.chars().all(|c| c.is_ascii_hexdigit() && !c.is_ascii_uppercase()) { return None; }
+        Some((kind.to_string(), vec![repo.to_string(), file.to_string(), sha.to_string()]))
+    }
+}
+
 fn rpc(app: &Arc<App>, name: &str, args: &[Value]) -> Value {
     match name {
         "state" => {
             let uid = app.uid();
             let p = app.prefs.lock().unwrap();
             let c = app.core.lock().unwrap();
-            let core_ver = std::fs::read_to_string(app.core_exe.parent().unwrap_or(Path::new(".")).join("version")).unwrap_or_default();
+            let core_ver = std::fs::read_to_string(core_path_of(app).parent().unwrap_or(Path::new(".")).join("version")).unwrap_or_default();
             Value::String(json!({
                 "version": "2.5.0",
                 "code": 0,
@@ -472,8 +498,10 @@ fn rpc(app: &Arc<App>, name: &str, args: &[Value]) -> Value {
             if ["snd_done","snd_action","snd_quota","noseccomp"].contains(&k.as_str()) { app.prefs.lock().unwrap().put_flag(&k, v); }
             Value::Null
         }
-        "notify" | "testSound" => { let k = arg(args,0); let _ = k; Value::Null }
-        "setVoiceChatActive" | "setImmersive" | "grant" | "setVoiceChatActiveDone" => Value::Null,
+        "notify" => { notify_event(app, &arg(args, 0), &arg(args, 1), &arg(args, 2)); Value::Null }
+        "testSound" => { beep(app, &arg(args, 0)); Value::Null }
+        "setVoiceChatActive" => { app.vc.store(args.get(0).and_then(|v| v.as_bool()).unwrap_or(false), std::sync::atomic::Ordering::Relaxed); Value::Null }
+        "setImmersive" | "grant" => Value::Null,
         "insets" => Value::String(json!({"t":0,"b":0,"l":0,"r":0,"kb":0}).to_string()),
         "immersiveOn" => Value::Bool(true),
         "setTheme" => {
@@ -510,9 +538,16 @@ fn rpc(app: &Arc<App>, name: &str, args: &[Value]) -> Value {
         "ttsDelete" => { tts_stop(app); Value::Null }
         "ttsSpeak" => Value::Number(serde_json::Number::from(tts_speak(app, arg(args, 0), args.get(1).and_then(|v| v.as_f64()).unwrap_or(1.0)))),
         "startVoiceInput" | "stopVoiceInput" | "cancelVoiceInput" => { app.emit("voice_error", json!({"message": "Голосовой ввод на Tauri пока не подключён"})); Value::Null }
-        "localModel" => { let id = arg(args,0); if id == "stop" {} Value::Null }
+        "localModel" => {
+            let id = arg(args, 0);
+            let custom =RegexShim::parse(&id);
+            let (kind, extra) = custom.unwrap_or((id.clone(), vec![]));
+            local_model_run(app.clone(), id, kind, extra);
+            Value::Null
+        }
         "checkUpdates" => { check_updates(app.clone()); Value::Null }
-        "applyAppUpdate" | "applyCoreUpdate" => Value::Null,
+        "applyAppUpdate" => { apply_app_update(app.clone()); Value::Null }
+        "applyCoreUpdate" => { apply_core_update(app.clone()); Value::Null },
         "cacheMediaImage" => {
             let id = arg(args, 0); let src = arg(args, 1); let fname = arg(args, 2);
             let a2 = app.clone();
@@ -1019,6 +1054,313 @@ impl Read for ChanReader {
     }
 }
 
+// ---------------------------------------------------------------- чимы, обновления, локальные модели
+
+/// Тот же тембр, что Notifier.kt/notifier.js: синус + тихая октава, атака 28 мс.
+fn chime_pcm(kind: &str) -> (Vec<u8>, u32) {
+    let tones: &[(f64, usize, usize)] = match kind {
+        "done" => &[(659.25, 260, 0), (880.0, 520, 0)],
+        "action" => &[(784.0, 110, 30), (1046.5, 280, 0)],
+        "quota" => &[(587.33, 150, 30), (493.88, 320, 0)],
+        _ => &[(523.25, 180, 0)],
+    };
+    let sr = 44100usize;
+    let total: usize = tones.iter().map(|(_, d, g)| d + g).sum();
+    let mut pcm = vec![0i16; sr * total / 1000];
+    let mut off = 0usize;
+    for (f, dur, gap) in tones {
+        let n = sr * dur / 1000;
+        let attack = (sr as f64 * 0.028) as usize;
+        let decay = 4.2 / n as f64;
+        for i in 0..n {
+            if off + i >= pcm.len() { break; }
+            let t = i as f64 / sr as f64;
+            let w = (2.0 * std::f64::consts::PI * f * t).sin() + 0.16 * (4.0 * std::f64::consts::PI * f * t).sin();
+            let env = if i < attack { i as f64 / attack as f64 } else { -((i - attack) as f64 * decay).exp() };
+            pcm[off + i] = (w * env * 3800.0).clamp(-32767.0, 32767.0) as i16;
+        }
+        off += n + sr * gap / 1000;
+    }
+    let mut bytes = Vec::with_capacity(pcm.len() * 2);
+    for v in pcm { bytes.extend_from_slice(&v.to_le_bytes()); }
+    (bytes, sr as u32)
+}
+
+fn beep(app: &Arc<App>, kind: &str) {
+    if app.vc.load(std::sync::atomic::Ordering::Relaxed) { return; }
+    let (pcm, rate) = chime_pcm(kind);
+    app.emit("_ld", json!({"channel": "chime", "payload": {"b64": b64(&pcm), "rate": rate}}));
+}
+
+fn notify_event(app: &Arc<App>, kind: &str, title: &str, text: &str) {
+    if app.vc.load(std::sync::atomic::Ordering::Relaxed) { return; }
+    let flag = { app.prefs.lock().unwrap().flag(&format!("snd_{}", kind), true) };
+    if !flag { return; }
+    beep(app, kind);
+    if let Some(w) = app.win.lock().unwrap().as_ref() {
+        let _ = w.request_user_attention(Some(tauri::UserAttentionType::Informational));
+    }
+    let _ = (title, text);
+}
+
+fn core_path_of(app: &App) -> PathBuf {
+    let cp = app.prefs.lock().unwrap().get("corePath");
+    if !cp.is_empty() && Path::new(&cp).exists() { PathBuf::from(cp) } else { app.core_exe.clone() }
+}
+
+fn apply_app_update(app: Arc<App>) {
+    thread::spawn(move || {
+        let res = (|| -> Result<(), String> {
+            let r = ureq::get("https://api.github.com/repos/lovereplit-bit/liry-code-releases/releases/latest")
+                .set("User-Agent", "Liry-Code").timeout(Duration::from_secs(20)).call().map_err(|e| e.to_string())?;
+            let v: Value = r.into_json().map_err(|e| e.to_string())?;
+            let mut url = String::new();
+            let mut name = String::new();
+            if let Some(assets) = v["assets"].as_array() {
+                for a in assets {
+                    let n = a["name"].as_str().unwrap_or("");
+                    if n.starts_with("Liry-Code-PC-") && n.ends_with(".exe") && !n.contains("Setup") {
+                        url = a["browser_download_url"].as_str().unwrap_or("").to_string();
+                        name = n.to_string();
+                        break;
+                    }
+                }
+            }
+            if url.is_empty() { return Err("Нет сборки для обновления".into()); }
+            let dst = std::env::temp_dir().join(&name);
+            let resp = ureq::get(&url).timeout(Duration::from_secs(900)).call().map_err(|e| e.to_string())?;
+            let total: u64 = resp.header("Content-Length").and_then(|s| s.parse().ok()).unwrap_or(0);
+            let mut reader = resp.into_reader();
+            let mut f = fs::File::create(&dst).map_err(|e| e.to_string())?;
+            let mut buf = [0u8; 65536];
+            let mut done: u64 = 0;
+            let mut last: u64 = 0;
+            loop {
+                let n = reader.read(&mut buf).map_err(|e| e.to_string())?;
+                if n == 0 { break; }
+                f.write_all(&buf[..n]).map_err(|e| e.to_string())?;
+                done += n as u64;
+                if total > 0 && done * 100 / total != last { last = done * 100 / total; app.emit("update", json!({"pct": last, "what": "app"})); }
+            }
+            drop(f);
+            let _ = Command::new(&dst).spawn();
+            if let Some(h) = app.handle.lock().unwrap().clone() { h.exit(0); }
+            Ok(())
+        })();
+        if let Err(e) = res { app.emit("update", json!({"error": e})); }
+    });
+}
+
+fn apply_core_update(app: Arc<App>) {
+    thread::spawn(move || {
+        let res = (|| -> Result<(), String> {
+            let r = ureq::get("https://api.github.com/repos/anomalyco/opencode/releases?per_page=100")
+                .set("User-Agent", "Liry-Code").timeout(Duration::from_secs(20)).call().map_err(|e| e.to_string())?;
+            let v: Value = r.into_json().map_err(|e| e.to_string())?;
+            let mut tag = String::new();
+            if let Some(arr) = v.as_array() {
+                for it in arr {
+                    let t = it["tag_name"].as_str().unwrap_or("");
+                    if !it["prerelease"].as_bool().unwrap_or(false) && !it["draft"].as_bool().unwrap_or(false) && t.starts_with("v1.") { tag = t.to_string(); break; }
+                }
+            }
+            if tag.is_empty() { return Err("Нет релиза v1.x".into()); }
+            let dir = app.data_dir.join("core-update");
+            let _ = fs::create_dir_all(&dir);
+            let zip = dir.join("opencode.zip");
+            let url = format!("https://github.com/anomalyco/opencode/releases/download/{}/opencode-windows-x64.zip", tag);
+            let resp = ureq::get(&url).timeout(Duration::from_secs(900)).call().map_err(|e| e.to_string())?;
+            let total: u64 = resp.header("Content-Length").and_then(|s| s.parse().ok()).unwrap_or(0);
+            let mut reader = resp.into_reader();
+            let mut f = fs::File::create(&zip).map_err(|e| e.to_string())?;
+            let mut buf = [0u8; 65536];
+            let mut done: u64 = 0; let mut last: u64 = 0;
+            loop {
+                let n = reader.read(&mut buf).map_err(|e| e.to_string())?;
+                if n == 0 { break; }
+                f.write_all(&buf[..n]).map_err(|e| e.to_string())?;
+                done += n as u64;
+                if total > 0 && done * 100 / total != last { last = done * 100 / total; app.emit("update", json!({"pct": last, "what": "core"})); }
+            }
+            drop(f);
+            let _ = Command::new("C:\\Windows\\System32\\tar.exe").args(["-xf", &zip.to_string_lossy(), "-C", &dir.to_string_lossy()]).output();
+            let _ = fs::remove_file(&zip);
+            let bin = dir.join("opencode.exe");
+            if !bin.exists() { return Err("opencode.exe не найден в архиве".into()); }
+            let _ = fs::write(dir.join("version"), &tag);
+            { let mut p = app.prefs.lock().unwrap(); p.put("corePath", bin.to_string_lossy().to_string()); p.put("coreTag", tag.clone()); }
+            app.emit("update", json!({"coreDone": tag}));
+            app.core.lock().unwrap().ready = false;
+            app.emit("server", json!({"ready": false}));
+            stop_active_server(&app);
+            let uid = app.uid();
+            start_server(app.clone(), uid);
+            Ok(())
+        })();
+        if let Err(e) = res { app.emit("update", json!({"error": e})); }
+    });
+}
+
+fn sha256_hex(data: &[u8]) -> String {
+    // мини-SHA-256 (FIPS 180-4), чтобы не тянуть лишний крейт
+    const K: [u32; 64] = [
+        0x428a2f98,0x71374491,0xb5c0fbcf,0xe9b5dba5,0x3956c25b,0x59f111f1,0x923f82a4,0xab1c5ed5,
+        0xd807aa98,0x12835b01,0x243185be,0x550c7dc3,0x72be5d74,0x80deb1fe,0x9bdc06a7,0xc19bf174,
+        0xe49b69c1,0xefbe4786,0x0fc19dc6,0x240ca1cc,0x2de92c6f,0x4a7484aa,0x5cb0a9dc,0x76f988da,
+        0x983e5152,0xa831c66d,0xb00327c8,0xbf597fc7,0xc6e00bf3,0xd5a79147,0x06ca6351,0x14292967,
+        0x27b70a85,0x2e1b2138,0x4d2c6dfc,0x53380d13,0x650a7354,0x766a0abb,0x81c2c92e,0x92722c85,
+        0xa2bfe8a1,0xa81a664b,0xc24b8b70,0xc76c51a3,0xd192e819,0xd6990624,0xf40e3585,0x106aa070,
+        0x19a4c116,0x1e376c08,0x2748774c,0x34b0bcb5,0x391c0cb3,0x4ed8aa4a,0x5b9cca4f,0x682e6ff3,
+        0x748f82ee,0x78a5636f,0x84c87814,0x8cc70208,0x90befffa,0xa4506ceb,0xbef9a3f7,0xc67178f2];
+    let mut h: [u32; 8] = [0x6a09e667,0xbb67ae85,0x3c6ef372,0xa54ff53a,0x510e527f,0x9b05688c,0x1f83d9ab,0x5be0cd19];
+    let mut msg = data.to_vec();
+    let bitlen = (data.len() as u64) * 8;
+    msg.push(0x80);
+    while msg.len() % 64 != 56 { msg.push(0); }
+    msg.extend_from_slice(&bitlen.to_be_bytes());
+    for chunk in msg.chunks(64) {
+        let mut w = [0u32; 64];
+        for i in 0..16 { w[i] = u32::from_be_bytes([chunk[i*4], chunk[i*4+1], chunk[i*4+2], chunk[i*4+3]]); }
+        for i in 16..64 {
+            let s0 = w[i-15].rotate_right(7) ^ w[i-15].rotate_right(18) ^ (w[i-15] >> 3);
+            let s1 = w[i-2].rotate_right(17) ^ w[i-2].rotate_right(19) ^ (w[i-2] >> 10);
+            w[i] = w[i-16].wrapping_add(s0).wrapping_add(w[i-7]).wrapping_add(s1);
+        }
+        let (mut a, mut b, mut c, mut d, mut e, mut f, mut g, mut hh) = (h[0], h[1], h[2], h[3], h[4], h[5], h[6], h[7]);
+        for i in 0..64 {
+            let s1 = e.rotate_right(6) ^ e.rotate_right(11) ^ e.rotate_right(25);
+            let ch = (e & f) ^ ((!e) & g);
+            let t1 = hh.wrapping_add(s1).wrapping_add(ch).wrapping_add(K[i]).wrapping_add(w[i]);
+            let s0 = a.rotate_right(2) ^ a.rotate_right(13) ^ a.rotate_right(22);
+            let maj = (a & b) ^ (a & c) ^ (b & c);
+            let t2 = s0.wrapping_add(maj);
+            hh = g; g = f; f = e; e = d.wrapping_add(t1); d = c; c = b; b = a; a = t1.wrapping_add(t2);
+        }
+        h[0]=h[0].wrapping_add(a); h[1]=h[1].wrapping_add(b); h[2]=h[2].wrapping_add(c); h[3]=h[3].wrapping_add(d);
+        h[4]=h[4].wrapping_add(e); h[5]=h[5].wrapping_add(f); h[6]=h[6].wrapping_add(g); h[7]=h[7].wrapping_add(hh);
+    }
+    h.iter().map(|x| format!("{:08x}", x)).collect()
+}
+
+fn lm_fetch(app: &Arc<App>, id: &str, gen: u64, dst: &Path, url: &str, sha: &str, label: &str) -> Result<(), String> {
+    if dst.exists() {
+        let data = fs::read(dst).map_err(|e| e.to_string())?;
+        if sha.is_empty() || sha256_hex(&data) == sha { return Ok(()); }
+    }
+    let part = dst.with_extension("part");
+    let mut have: u64 = fs::metadata(&part).map(|m| m.len()).unwrap_or(0);
+    let mut req = ureq::get(url).timeout(Duration::from_secs(3600));
+    if have > 0 { req = req.set("Range", &format!("bytes={}-", have)); }
+    let resp = req.call().map_err(|e| e.to_string())?;
+    let status = resp.status();
+    if have > 0 && status != 206 { have = 0; let _ = fs::remove_file(&part); }
+    let total: u64 = resp.header("Content-Length").and_then(|s| s.parse().ok()).unwrap_or(0) + have;
+    let mut reader = resp.into_reader();
+    let mut f = fs::OpenOptions::new().create(true).append(true).open(&part).map_err(|e| e.to_string())?;
+    let mut buf = [0u8; 65536];
+    let mut got = have;
+    let mut last = 0u64;
+    loop {
+        if app.lm_gen.load(std::sync::atomic::Ordering::Relaxed) != gen { return Err("загрузка отменена".into()); }
+        let n = reader.read(&mut buf).map_err(|e| e.to_string())?;
+        if n == 0 { break; }
+        f.write_all(&buf[..n]).map_err(|e| e.to_string())?;
+        got += n as u64;
+        let pct = if total > 0 { got * 100 / total } else { 0 };
+        if pct / 2 != last / 2 {
+            last = pct;
+            app.emit("local_model", json!({"id": id, "state": "loading", "message": label, "done": got, "total": total}));
+        }
+    }
+    drop(f);
+    if !sha.is_empty() {
+        let data = fs::read(&part).map_err(|e| e.to_string())?;
+        if sha256_hex(&data) != sha { let _ = fs::remove_file(&part); return Err("Файл повреждён при загрузке, попробуйте ещё раз.".into()); }
+    }
+    fs::rename(&part, dst).map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+fn local_model_run(app: Arc<App>, id: String, kind: String, extra: Vec<String>) {
+    // стоп-предыдущая
+    if kind == "stop" { return local_model_stop(&app); }
+    local_model_stop(&app);
+    let gen = app.lm_gen.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
+    thread::spawn(move || {
+        let uid = app.uid();
+        let dir = app.home(&uid).join(".liry").join("models");
+        let _ = fs::create_dir_all(&dir);
+        let report = |state: &str, message: &str, key: Option<&str>| {
+            let mut o = json!({"id": id, "state": state, "message": message});
+            if let Some(k) = key { o["key"] = json!(k); }
+            app.emit("local_model", o);
+        };
+        let builtin: Option<(&str, &str, &str)> = match kind.as_str() {
+            "coder" => Some(("coder.gguf", "https://huggingface.co/Qwen/Qwen2.5-Coder-0.5B-Instruct-GGUF/resolve/ebb2015119c907b064c512bf053e945850b5875f/qwen2.5-coder-0.5b-instruct-q4_k_m.gguf", "1d9614638d18024d0fbb36575a15f1302a3adf044df10345688ec4f6e1c4ff32")),
+            "qwen" => Some(("qwen.gguf", "https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF/resolve/91cad51170dc346986eccefdc2dd33a9da36ead9/qwen2.5-1.5b-instruct-q4_k_m.gguf", "6a1a2eb6d15622bf3c96857206351ba97e1af16c30d7a74ee38970e434e9407e")),
+            "sd" => Some(("sd.gguf", "https://huggingface.co/second-state/stable-diffusion-v1-5-GGUF/resolve/031b5f5df991f511b3f5fa8fed6d99048ababb69/stable-diffusion-v1-5-pruned-emaonly-Q4_0.gguf", "b8944e9fe0b69b36ae1b5bb0185b3a7b8ef14347fe0fa9af6c64c4829022261f")),
+            _ => None,
+        };
+        let (gguf_name, url, sha) = if let Some(b) = builtin {
+            (b.0.to_string(), b.1.to_string(), b.2.to_string())
+        } else if (kind == "hf" || kind == "sdhf") && extra.len() >= 3 {
+            (format!("{}-{}", &extra[2][..12.min(extra[2].len())], extra[1]), format!("https://huggingface.co/{}/resolve/main/{}", extra[0], extra[1]), extra[2].clone())
+        } else {
+            report("error", "Неизвестная модель", None);
+            return;
+        };
+        let dst = dir.join(&gguf_name);
+        if let Err(e) = lm_fetch(&app, &id, gen, &dst, &url, &sha, "Модель") {
+            report("error", &e, None);
+            return;
+        }
+        if kind == "sd" || kind == "sdhf" {
+            report("image", "", None);
+            return;
+        }
+        // движок llama.cpp
+        let eng_dir = dir.join("llama-b13559");
+        let server = eng_dir.join("llama-server.exe");
+        if !server.exists() {
+            let zip = dir.join("llama-b13559-bin-win-cpu-x64.zip");
+            if let Err(e) = lm_fetch(&app, &id, gen, &zip, "https://github.com/ggml-org/llama.cpp/releases/download/b13559/llama-b13559-bin-win-cpu-x64.zip", "", "Движок") {
+                report("error", &e, None);
+                return;
+            }
+            let _ = Command::new("C:\\Windows\\System32\\tar.exe").args(["-xf", &zip.to_string_lossy(), "-C", &eng_dir.to_string_lossy()]).output();
+            let _ = fs::remove_file(&zip);
+        }
+        // llama-server лежит в подпапке llama-b13559-bin-win-cpu-x64/
+        let exe = if server.exists() { server.clone() } else {
+            fs::read_dir(&eng_dir).ok().and_then(|rd| rd.flatten().map(|e| e.path().join("llama-server.exe")).find(|p| p.exists())).unwrap_or(server.clone())
+        };
+        if !exe.exists() { report("error", "llama-server.exe не найден после распаковки", None); return; }
+        let key: String = (0..16).map(|_| format!("{:02x}", rand::random::<u8>())).collect();
+        report("loading", "Запускаю модель", None);
+        let child = Command::new(&exe)
+            .args(["-m", &dst.to_string_lossy(), "--host", "127.0.0.1", "--port", "18592", "--alias", &kind, "--api-key", &key, "-c", "16384", "-np", "1", "--jinja"])
+            .current_dir(&eng_dir).stdout(Stdio::null()).stderr(Stdio::null()).stdin(Stdio::null()).spawn();
+        match child {
+            Ok(c) => { *app.lm.lock().unwrap() = Some(c); }
+            Err(e) => { report("error", &format!("llama-server: {}", e), None); return; }
+        }
+        for _ in 0..180 {
+            if app.lm_gen.load(std::sync::atomic::Ordering::Relaxed) != gen { return; }
+            let ok = ureq::get("http://127.0.0.1:18592/health").set("Authorization", &format!("Bearer {}", key)).timeout(Duration::from_secs(2)).call().is_ok();
+            if ok { report("ready", "", Some(&key)); return; }
+            let exited = { app.lm.lock().unwrap().as_mut().map(|c| c.try_wait().ok().flatten().is_some()).unwrap_or(true) };
+            if exited { report("error", "llama-server завершился при запуске", None); return; }
+            thread::sleep(Duration::from_secs(1));
+        }
+        report("error", "Не удалось запустить локальную модель за три минуты.", None);
+    });
+}
+
+fn local_model_stop(app: &Arc<App>) {
+    app.lm_gen.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    if let Some(mut c) = app.lm.lock().unwrap().take() { let _ = c.kill(); let _ = c.wait(); }
+}
+
 // ---------------------------------------------------------------- main
 
 fn mime_of(path: &str) -> &'static str {
@@ -1068,6 +1410,9 @@ fn main() {
                 win: Mutex::new(None),
                 handle: Mutex::new(None),
                 tts: Mutex::new(TtsState { gen: 0, selected: "irina".into(), last_id: 0 }),
+                vc: std::sync::atomic::AtomicBool::new(false),
+                lm: Mutex::new(None),
+                lm_gen: std::sync::atomic::AtomicU64::new(0),
             });
 
             // локальный UI-сервер
