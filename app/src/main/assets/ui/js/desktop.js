@@ -27,7 +27,7 @@
     st.textContent=[
       'html[data-liry-pc][data-theme]{',
       '  --sai-t:34px !important;',
-      '  --pc-rail:64px; --pc-sess:232px; --pc-files:256px; --pc-side:360px;',
+      '  --pc-rail:0px; --pc-sess:272px; --pc-files:256px; --pc-side:312px;',
       '  --pc-ease:cubic-bezier(.2,.7,.2,1);',
       '}',
       'html[data-liry-pc][data-theme][data-pc-files="0"]{--pc-files:0px}',
@@ -49,16 +49,13 @@
       'html[data-liry-pc][data-theme].pc-fullscreen #top .top-right-pill{margin-right:8px}',
       'html[data-liry-pc][data-theme] #banner{left:calc(var(--pc-rail) + var(--pc-sess) + var(--pc-files));right:var(--pc-side);transition:left .28s var(--pc-ease),right .28s var(--pc-ease)}',
 
-      // рейка слева
-      'html[data-liry-pc][data-theme] #bottom-bar{left:8px;top:50%;bottom:auto;transform:translateY(-50%);flex-direction:column;padding:8px 5px;width:56px;border-radius:20px;border:1px solid var(--line)}',
-      'html[data-liry-pc][data-theme] .glass-tabs{flex-direction:column;width:46px;gap:2px;max-width:none}',
-      'html[data-liry-pc][data-theme] .glass-tab{padding:11px 0;justify-content:center}',
-      'html[data-liry-pc][data-theme] .glass-tab .tab-dot{left:50%;transform:translateX(-50%);bottom:6px}',
+      // рейка убрана (как в мокапе): навигация — через «Ещё» и сайдбар
+      'html[data-liry-pc][data-theme] #bottom-bar{display:none !important}',
 
       // сетка: [сессии | иерархия | чат | команды]
-      'html[data-liry-pc][data-theme] #main{display:grid !important;grid-template-columns:var(--pc-sess) var(--pc-files) minmax(0,1fr) var(--pc-side);grid-template-rows:minmax(0,1fr);margin-left:var(--pc-rail);height:100%;width:calc(100% - var(--pc-rail));transition:grid-template-columns .28s var(--pc-ease)}',
-      'html[data-liry-pc][data-theme] #pc-sessions{grid-column:1;grid-row:1;min-width:0;display:flex;flex-direction:column;overflow:hidden;border-right:1px solid var(--line);padding:46px 10px 10px}',
-      'html[data-liry-pc][data-theme] #pane-files{grid-column:2;grid-row:1;display:flex !important;min-width:0;min-height:0;overflow:hidden;border-right:1px solid var(--line);padding-top:44px !important}',
+      'html[data-liry-pc][data-theme] #main{display:grid !important;grid-template-columns:var(--pc-sess) var(--pc-files) minmax(0,1fr) var(--pc-side);grid-template-rows:minmax(0,1fr);margin-left:var(--pc-rail);height:100%;width:100%;transition:grid-template-columns .28s var(--pc-ease)}',
+      'html[data-liry-pc][data-theme] #pc-sessions{grid-column:1;grid-row:1;min-width:0;display:flex;flex-direction:column;overflow:hidden;border-right:1px solid var(--line);padding:46px 16px 14px}',
+      'html[data-liry-pc][data-theme] #pane-files{grid-column:2;grid-row:1;display:flex !important;min-width:0;min-height:0;overflow:hidden;border-right:1px solid var(--line);padding-top:46px !important}',
       'html[data-liry-pc][data-theme][data-pc-files="0"] #pane-files{display:none !important}',
       'html[data-liry-pc][data-theme] #pane-chat{grid-column:3;grid-row:1;display:flex !important;min-width:0;min-height:0}',
       'html[data-liry-pc][data-theme] #pane-news{grid-column:3;grid-row:1;min-width:0;min-height:0;display:none !important}',
@@ -71,25 +68,37 @@
       'html[data-liry-pc][data-theme] #msgs{max-width:900px;margin:0 auto;width:100%}',
       'html[data-liry-pc][data-theme] #composer{max-width:900px;margin:0 auto;width:100%}',
 
-      // сессии
-      'html[data-liry-pc][data-theme] .pc-s-head{display:flex;align-items:center;gap:8px;padding:0 4px 10px}',
-      'html[data-liry-pc][data-theme] .pc-s-brand{display:flex;align-items:center;gap:8px;font-weight:700;font-size:15px}',
-      'html[data-liry-pc][data-theme] .pc-s-brand img{width:24px;height:24px;border-radius:50%}',
-      'html[data-liry-pc][data-theme] .pc-s-new{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;padding:10px 12px;border-radius:12px;border:1px solid var(--line);background:var(--bg2);color:var(--fg);font:600 13px var(--lc-font,inherit);cursor:pointer;margin-bottom:8px}',
-      'html[data-liry-pc][data-theme] .pc-s-new:hover{background:var(--bg3)}',
+      // сессии (как в мокапе: поиск, чёрная кнопка, профиль внизу)
+      'html[data-liry-pc][data-theme] .pc-s-search{display:flex;align-items:center;gap:8px;padding:9px 12px;border-radius:999px;background:var(--bg2);color:var(--mut);font:500 13px var(--lc-font,inherit);margin-bottom:10px}',
+      'html[data-liry-pc][data-theme] .pc-s-search input{flex:1;min-width:0;border:0;background:none;color:var(--fg);font:500 13px var(--lc-font,inherit);outline:none}',
+      'html[data-liry-pc][data-theme] .pc-s-new{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;padding:11px 12px;border-radius:999px;border:0;background:#111;color:#fff;font:600 13px var(--lc-font,inherit);cursor:pointer;margin-bottom:10px}',
+      'html[data-liry-pc][data-theme] .pc-s-new:hover{background:#000}',
       'html[data-liry-pc][data-theme] .pc-s-list{flex:1;min-height:0;overflow-y:auto;display:flex;flex-direction:column;gap:2px;padding:2px 0}',
-      'html[data-liry-pc][data-theme] .pc-s-day{font-size:11px;letter-spacing:.06em;color:var(--mut);padding:8px 8px 4px;text-transform:uppercase}',
-      'html[data-liry-pc][data-theme] .pc-sess{display:flex;align-items:center;gap:8px;width:100%;padding:8px 9px;border:0;border-radius:10px;background:none;color:var(--fg);font:500 13px var(--lc-font,inherit);cursor:pointer;text-align:left}',
+      'html[data-liry-pc][data-theme] .pc-s-day{font-size:10.5px;letter-spacing:.08em;color:var(--mut);padding:10px 10px 4px;text-transform:uppercase}',
+      'html[data-liry-pc][data-theme] .pc-sess{display:flex;align-items:center;gap:8px;width:100%;padding:9px 10px;border:0;border-radius:10px;background:none;color:var(--fg);font:500 13px var(--lc-font,inherit);cursor:pointer;text-align:left}',
       'html[data-liry-pc][data-theme] .pc-sess:hover{background:var(--bg3)}',
       'html[data-liry-pc][data-theme] .pc-sess.on{background:var(--bg3);font-weight:600}',
-      'html[data-liry-pc][data-theme] .pc-sess .ic{flex:none;width:15px;height:15px;opacity:.7}',
       'html[data-liry-pc][data-theme] .pc-sess span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
       'html[data-liry-pc][data-theme] .pc-sess .pc-dot{flex:none;width:7px;height:7px;border-radius:50%;background:var(--acc)}',
-      'html[data-liry-pc][data-theme] .pc-s-empty{color:var(--mut);font-size:12px;padding:8px}',
-      'html[data-liry-pc][data-theme] .pc-s-foot{display:flex;gap:6px;padding-top:8px;border-top:1px solid var(--line)}',
-      'html[data-liry-pc][data-theme] .pc-s-foot button{flex:1;display:flex;align-items:center;justify-content:center;gap:6px;padding:8px 6px;border-radius:10px;border:1px solid var(--line);background:none;color:var(--fg);font:500 12px var(--lc-font,inherit);cursor:pointer}',
-      'html[data-liry-pc][data-theme] .pc-s-foot button:hover{background:var(--bg3)}',
-      'html[data-liry-pc][data-theme] .pc-s-foot .ic{width:16px;height:16px}',
+      'html[data-liry-pc][data-theme] .pc-s-empty{color:var(--mut);font-size:12px;padding:8px 10px}',
+      'html[data-liry-pc][data-theme] .pc-s-prof{display:flex;align-items:center;gap:10px;margin-top:8px;padding:9px 10px;border-radius:12px;border:1px solid var(--line);background:var(--bg2);cursor:pointer}',
+      'html[data-liry-pc][data-theme] .pc-s-prof:hover{background:var(--bg3)}',
+      'html[data-liry-pc][data-theme] .pc-s-prof img{width:28px;height:28px;border-radius:50%}',
+      'html[data-liry-pc][data-theme] .pc-s-prof b{display:block;font-size:13px}',
+      'html[data-liry-pc][data-theme] .pc-s-prof span{font-size:11px;color:var(--mut)}',
+      'html[data-liry-pc][data-theme] .pc-s-tools{display:flex;gap:6px;margin-top:8px}',
+      'html[data-liry-pc][data-theme] .pc-s-tools button{flex:1;display:flex;align-items:center;justify-content:center;padding:8px 4px;border-radius:10px;border:1px solid var(--line);background:none;color:var(--fg);cursor:pointer}',
+      'html[data-liry-pc][data-theme] .pc-s-tools button:hover{background:var(--bg3)}',
+      'html[data-liry-pc][data-theme] .pc-s-tools .ic{width:16px;height:16px}',
+
+      // «Что делает Лири» над терминалом
+      'html[data-liry-pc][data-theme] #pc-activity{display:flex;flex-direction:column;gap:6px;padding:14px 16px 12px;border-bottom:1px solid var(--line)}',
+      'html[data-liry-pc][data-theme] #pc-activity .pc-a-h{font:700 15px var(--lc-font,inherit)}',
+      'html[data-liry-pc][data-theme] #pc-activity .pc-a-row{display:flex;align-items:center;gap:9px;font:500 12.5px var(--lc-font,inherit);color:var(--fg)}',
+      'html[data-liry-pc][data-theme] #pc-activity .pc-a-row .pc-a-t{margin-left:auto;color:var(--mut);font-size:11px}',
+      'html[data-liry-pc][data-theme] #pc-activity .pc-a-row span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
+      'html[data-liry-pc][data-theme] #pc-activity .pc-a-bar{height:4px;border-radius:2px;background:var(--bg3);overflow:hidden;margin-top:4px}',
+      'html[data-liry-pc][data-theme] #pc-activity .pc-a-bar i{display:block;height:100%;background:var(--fg);border-radius:2px;transition:width .3s}',
 
       // кнопки панелей в шапке
       'html[data-liry-pc][data-theme] .pc-tgl.on{color:var(--acc) !important}',
@@ -115,7 +124,7 @@
       }catch(e){}
     },800);
 
-    // ---- сессии: постоянная левая колонка ----
+    // ---- сессии: постоянная левая колонка (как в мокапе) ----
     function buildSidebar(){
       const O=window.OCM;
       if(!O||!O.h||!O.S)return false;
@@ -124,26 +133,30 @@
       if(O.$('#pc-sessions'))return true;
       const h=O.h,S=O.S;
       const list=h('div',{class:'pc-s-list'});
-      const brand=h('div',{class:'pc-s-brand'},
-        (window.OCM_LIRY_ASSETS&&window.OCM_LIRY_ASSETS.poster)?h('img',{src:window.OCM_LIRY_ASSETS.poster,alt:''}):null,
-        h('span',null,'Liry Code'));
-      const head=h('div',{class:'pc-s-head'},brand);
-      const newBtn=h('button',{class:'pc-s-new',onclick:()=>{try{O.setTab&&O.setTab('chat');O.newSession&&O.newSession()}catch(e){}}},
+      const q=h('input',{type:'text',placeholder:O.tr?O.tr('Search','Поиск'):'Поиск',autocomplete:'off',oninput:()=>draw()});
+      const search=h('label',{class:'pc-s-search'},O.icon?O.icon('search'):null,q);
+      const newBtn=h('button',{class:'pc-s-new',onclick:()=>{try{if(O.setTab)O.setTab('chat');O.newSession&&O.newSession()}catch(e){}}},
         O.icon?O.icon('plus'):null,h('span',null,O.tr?O.tr('New chat','Новый чат'):'Новый чат'));
-      const foot=h('div',{class:'pc-s-foot'},
-        h('button',{onclick:()=>O.openProjects&&O.openProjects()},O.icon?O.icon('folder'):null,h('span',null,O.tr?O.tr('Projects','Проекты'):'Проекты')),
-        h('button',{onclick:()=>O.openSettings&&O.openSettings()},O.icon?O.icon('sliders'):null,h('span',null,O.tr?O.tr('Settings','Настройки'):'Настройки')));
-      const box=h('div',{id:'pc-sessions'},head,newBtn,list,foot);
+      const prof=h('div',{class:'pc-s-prof',onclick:()=>O.openSettings&&O.openSettings()},
+        (window.OCM_LIRY_ASSETS&&window.OCM_LIRY_ASSETS.poster)?h('img',{src:window.OCM_LIRY_ASSETS.poster,alt:''}):null,
+        h('div',null,h('b',null,'Liry Code'),h('span',null,O.tr?O.tr('Local project','Локальный проект'):'Локальный проект')));
+      const tools=h('div',{class:'pc-s-tools'},
+        h('button',{title:'Иерархия файлов',onclick:()=>{try{if(O.setTab)O.setTab('files')}catch(e){}}},O.icon?O.icon('folder'):null),
+        h('button',{title:'Лента',onclick:()=>{try{if(O.setTab)O.setTab('news')}catch(e){}}},O.icon?O.icon('chat'):null),
+        h('button',{title:'Команды и терминал',onclick:()=>{try{if(O.setTab)O.setTab('term')}catch(e){}}},O.icon?O.icon('terminal'):null),
+        h('button',{title:'Настройки',onclick:()=>O.openSettings&&O.openSettings()},O.icon?O.icon('sliders'):null));
+      const box=h('div',{id:'pc-sessions'},search,newBtn,list,prof,tools);
       main.insertBefore(box,main.firstChild);
 
       const busyCheck=id=>O.isSessionBusy?O.isSessionBusy(id):!!(S.status&&S.status[id]&&S.status[id].type!=='idle');
       const unreadCheck=id=>O.hasUnreadMessages?O.hasUnreadMessages(id):Number((S.unread&&S.unread[id])||0);
       const dayKey=t=>{const d=new Date(t),n=new Date(),a=new Date(n.getFullYear(),n.getMonth(),n.getDate()).getTime(),b=new Date(d.getFullYear(),d.getMonth(),d.getDate()).getTime(),diff=Math.round((a-b)/864e5);return diff<=0?0:diff===1?1:2};
-      const DAYS=['Сегодня','Вчера','Раньше'];
+      const DAYS=[O.tr?O.tr('TODAY','СЕГОДНЯ'):'СЕГОДНЯ',O.tr?O.tr('YESTERDAY','ВЧЕРА'):'ВЧЕРА',O.tr?O.tr('EARLIER','РАНЬШЕ'):'РАНЬШЕ'];
       let raf=0;
       function draw(){
         raf=0;
-        const items=(S.sessions||[]).slice().sort((a,b)=>((b.time&&b.time.updated)||0)-((a.time&&a.time.updated)||0));
+        const f=(q.value||'').trim().toLowerCase();
+        const items=(S.sessions||[]).filter(x=>!f||String(O.sessionTitle?O.sessionTitle(x):(x.title||'')).toLowerCase().includes(f)).slice().sort((a,b)=>((b.time&&b.time.updated)||0)-((a.time&&a.time.updated)||0));
         list.textContent='';
         if(!items.length){list.append(h('div',{class:'pc-s-empty'},O.tr?O.tr('No chats yet','Чатов пока нет'):'Чатов пока нет'));return}
         let last=-1;
@@ -152,7 +165,7 @@
           if(g!==last){last=g;list.append(h('div',{class:'pc-s-day'},DAYS[g]))}
           const cur=x.id===S.sid,busy=busyCheck(x.id),unread=unreadCheck(x.id);
           const row=h('button',{class:'pc-sess'+(cur?' on':'')},
-            busy?h('span',{class:'spin sess-spin'}):(O.icon?O.icon('chat'):null),
+            busy?h('span',{class:'spin sess-spin'}):null,
             h('span',null,O.sessionTitle?O.sessionTitle(x):(x.title||'Чат')),
             unread>0&&!busy?h('i',{class:'pc-dot'}):null);
           row.onclick=()=>{try{if(O.setTab)O.setTab('chat');O.openSession&&O.openSession(x.id)}catch(e){}};
@@ -161,6 +174,55 @@
       }
       const redraw=()=>{if(!raf)raf=requestAnimationFrame(draw)};
       if(O.bus&&O.bus.on){['sessions','status','open','session'].forEach(e=>O.bus.on(e,redraw))}
+      draw();
+      return true;
+    }
+
+    // ---- «Что делает Лири» над терминалом (по последним tool-шагам сессии) ----
+    function buildActivity(){
+      const O=window.OCM;
+      if(!O||!O.$||!O.h)return false;
+      const side=O.$('#pane-side');
+      if(!side)return false;
+      if(O.$('#pc-activity'))return true;
+      const h=O.h,S=O.S;
+      const box=h('div',{id:'pc-activity'});
+      const tabs=side.querySelector('#side-tabs');
+      if(tabs)side.insertBefore(box,tabs); else side.insertBefore(box,side.firstChild);
+      const ICON={bash:'terminal',read:'doc',edit:'edit',write:'edit',grep:'search',glob:'search',list:'folder',webfetch:'globe',task:'bot',todowrite:'check'};
+      let raf=0;
+      function draw(){
+        raf=0;
+        box.textContent='';
+        box.append(h('div',{class:'pc-a-h'},O.tr?O.tr('What Liry is doing','Что делает Лири'):'Что делает Лири'));
+        let steps=[];
+        try{
+          const msgs=O.visibleMsgs?O.visibleMsgs(S.sid):[];
+          for(let i=msgs.length-1;i>=0&&steps.length<6;i--){
+            const m=msgs[i]; if(!m.info||m.info.role!=='assistant')continue;
+            for(const p of (m.parts||[])){
+              if(p.type==='tool'){
+                const st=p.state||{};
+                let name=p.tool||'tool';
+                let arg2='';
+                try{const inp=st.input||{};arg2=inp.filePath||inp.path||inp.command||inp.pattern||'';}catch(e){}
+                steps.push({name,arg2,done:st.status==='completed'||st.status==='error',running:st.status==='running'||st.status==='pending',err:st.status==='error'});
+              }
+            }
+          }
+        }catch(e){}
+        steps=steps.slice(0,5);
+        if(!steps.length){ box.append(h('div',{class:'pc-a-row',style:{color:'var(--mut)'}},'Пока тихо — Лири ждёт задачу')); return; }
+        for(const s of steps){
+          const ok=s.done&&!s.err;
+          box.append(h('div',{class:'pc-a-row'},
+            h('span',{class: ok?'pc-a-ok':'pc-a-run',style:{width:'16px',display:'inline-flex',justifyContent:'center'}}, ok?'✓':(s.err?'!':'•')),
+            h('span',null,(s.name.charAt(0).toUpperCase()+s.name.slice(1))+(s.arg2?' '+String(s.arg2).replace(/\\/g,'/').split('/').slice(-2).join('/'):'')),
+            h('span',{class:'pc-a-t'}, ok?'готово':(s.running?'идёт':''))));
+        }
+      }
+      const redraw=()=>{if(!raf)raf=requestAnimationFrame(draw)};
+      if(O.bus&&O.bus.on){['open','msg','part','session','status'].forEach(e=>O.bus.on(e,redraw))}
       draw();
       return true;
     }
@@ -218,7 +280,8 @@
       }
       buildSidebar();
       buildToggles();
-      if(O&&O.setTab&&O.setTab.__pc&&O.$('#pc-sessions')&&O.$('#top .pc-tgl'))clearInterval(wrap);
+      buildActivity();
+      if(O&&O.setTab&&O.setTab.__pc&&O.$('#pc-sessions')&&O.$('#top .pc-tgl')&&O.$('#pc-activity'))clearInterval(wrap);
     },250);
     setTimeout(()=>clearInterval(wrap),60000);
   }catch(e){console.error('pc layout',e)}
