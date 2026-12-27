@@ -228,7 +228,8 @@
       if(O.refreshFiles){
         const rf=()=>{if(S.dir){try{O.refreshFiles(false)}catch(e){}}};
         if(O.bus&&O.bus.on)['open','files','session'].forEach(e=>O.bus.on(e,rf));
-        if(window.OCM&&O.on)O.on('server',rf);
+        // 'server' приходит каждые 5с: дёргаем файлы только пока дерево пустое
+        if(window.OCM&&O.on&&O.on('server',()=>{const t=O.$('#tree');if(!t||!t.children.length)rf()}));
         // ядро могло быть ещё не готово на первом запросе — добираем до 10 раз, пока дерево пустое
         let tries=0;
         const tick=setInterval(()=>{
