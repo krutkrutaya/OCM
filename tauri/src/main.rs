@@ -1564,9 +1564,28 @@ fn main() {
                 lm_gen: std::sync::atomic::AtomicU64::new(0),
             });
 
-            // локальный UI-сервер (std): SSE стримится без ожидания EOF
-            let listener = std::net::TcpListener::bind("127.0.0.1:0").map_err(|e| format!("ui server: {}", e))?;
-            let port = listener.local_addr().map_err(|e| e.to_string())?.port();
+            // локальный UI-сервер (std): SSE стримится без ожидания EOF.
+            // Порт стабильный (prefs "uiport"): origin постоянный, значит localStorage
+            // (ник, кэш чатов, настройки UI) переживает перезапуск приложения.
+            let (listener, port) = {
+                let saved: u16 = st.prefs.lock().unwrap().get("uiport").parse().unwrap_or(0);
+                let mut bound = None;
+                if saved != 0 {
+                    if let Ok(l) = std::net::TcpListener::bind(("127.0.0.1", saved)) {
+                        let p = l.local_addr().map(|a| a.port()).unwrap_or(saved);
+                        bound = Some((l, p));
+                    }
+                }
+                match bound {
+                    Some(x) => x,
+                    None => {
+                        let l = std::net::TcpListener::bind("127.0.0.1:0").map_err(|e| format!("ui server: {}", e))?;
+                        let p = l.local_addr().map_err(|e| e.to_string())?.port();
+                        st.prefs.lock().unwrap().put("uiport", p.to_string());
+                        (l, p)
+                    }
+                }
+            };
             let st2 = st.clone();
             thread::spawn(move || serve(st2, listener));
 
