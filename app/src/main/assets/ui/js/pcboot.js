@@ -60,12 +60,14 @@
 
   // Нативное окно: убираем контекстное меню Edge/WebView2 (Reply, Share, Read aloud…).
   // В полях ввода оставляем родное (вставка/копия), у остального — либо наше меню, либо ничего.
-  document.addEventListener('contextmenu',function(e){
-    var t=e.target;
-    if(t&&t.closest&&t.closest('input,textarea,[contenteditable="true"]'))return;
-    if(e.defaultPrevented)return;
-    e.preventDefault();
-  },false);
+  if(typeof document!=='undefined'&&document.addEventListener){
+    document.addEventListener('contextmenu',function(e){
+      var t=e.target;
+      if(t&&t.closest&&t.closest('input,textarea,[contenteditable="true"]'))return;
+      if(e.defaultPrevented)return;
+      e.preventDefault();
+    },false);
+  }
 
   // перф-диагностика: зависшие кадры рендерера (>300 мс) — в startup.log, не больше 30 записей
   try{

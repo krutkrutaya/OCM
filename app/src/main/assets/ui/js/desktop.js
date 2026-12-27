@@ -37,8 +37,30 @@
       '@keyframes pcRise{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}',
       'html[data-liry-pc][data-theme][data-pc-files="0"]{--pc-files:0px}',
       'html[data-liry-pc][data-theme][data-pc-side="0"]{--pc-side:0px}',
-      // Tauri: нативный заголовок окна, отступ под кнопки окна не нужен
-      'html[data-liry-tauri][data-theme]{--sai-t:8px !important}',
+      // Tauri: своя шапка окна (без рамки ОС) — 40px под бренд и кнопки окна
+      'html[data-liry-tauri][data-theme]{--sai-t:34px !important}',
+      'html[data-liry-tauri][data-theme] #pane-side{padding-top:44px !important}',
+      'html[data-liry-tauri][data-theme] #pane-files{padding-top:42px !important}',
+      'html[data-liry-tauri][data-theme] #pc-sessions{padding-top:46px}',
+      'html[data-liry-tauri] #pc-title{position:fixed;top:0;left:0;right:0;height:40px;z-index:60;display:flex;align-items:center;user-select:none;-webkit-user-select:none}',
+      'html[data-liry-tauri] #pc-title .pc-brand{position:absolute;left:16px;top:0;height:40px;display:flex;align-items:center;gap:7px;font:700 13.5px var(--lc-font,inherit);color:var(--lc-t,var(--fg));letter-spacing:.01em;pointer-events:none}',
+      'html[data-liry-tauri] #pc-title .pc-brand .ic{width:16px;height:16px;color:var(--lc-pr,var(--fg))}',
+      'html[data-liry-tauri] #pc-title .pc-win{position:absolute;right:10px;top:6px;display:flex;gap:4px}',
+      'html[data-liry-tauri] #pc-title .pc-winbtn{width:30px;height:28px;display:grid;place-items:center;border:0;border-radius:9px;background:transparent;color:var(--mut);cursor:pointer;transition:background .15s,color .15s,transform .15s var(--pc-ease)}',
+      'html[data-liry-tauri] #pc-title .pc-winbtn:hover{background:var(--bg3);color:var(--fg)}',
+      'html[data-liry-tauri] #pc-title .pc-winbtn:active{transform:scale(.9)}',
+      'html[data-liry-tauri] #pc-title .pc-winbtn.x:hover{background:#e5484d;color:#fff}',
+      'html[data-liry-tauri] #pc-title .pc-winbtn svg{display:block;pointer-events:none}',
+      // невидимые края окна для ресайза без системной рамки
+      'html[data-liry-tauri] .pc-rs{position:fixed;z-index:70}',
+      'html[data-liry-tauri] .pc-rs-w{left:0;top:8px;bottom:8px;width:5px;cursor:ew-resize}',
+      'html[data-liry-tauri] .pc-rs-e{right:0;top:8px;bottom:8px;width:5px;cursor:ew-resize}',
+      'html[data-liry-tauri] .pc-rs-n{top:0;left:8px;right:8px;height:4px;cursor:ns-resize}',
+      'html[data-liry-tauri] .pc-rs-s{bottom:0;left:8px;right:8px;height:5px;cursor:ns-resize}',
+      'html[data-liry-tauri] .pc-rs-nw{left:0;top:0;width:12px;height:10px;cursor:nwse-resize}',
+      'html[data-liry-tauri] .pc-rs-ne{right:0;top:0;width:12px;height:10px;cursor:nesw-resize}',
+      'html[data-liry-tauri] .pc-rs-sw{left:0;bottom:0;width:12px;height:10px;cursor:nesw-resize}',
+      'html[data-liry-tauri] .pc-rs-se{right:0;bottom:0;width:12px;height:10px;cursor:nwse-resize}',
 
       // перф: без снега и тяжёлого blur, анимации только там, где нужны
       'html[data-liry-pc][data-theme] *{-webkit-backdrop-filter:none !important;backdrop-filter:none !important}',
@@ -107,6 +129,8 @@
       'html[data-liry-pc][data-theme] .hub-card{min-width:0;transition:transform .16s var(--pc-ease),background .16s}',
       'html[data-liry-pc][data-theme] .hub-card:hover{transform:translateY(-2px) !important}',
       'html[data-liry-pc][data-theme] .hub-card:active{transform:scale(.96) !important}',
+      // на ПК композер в потоке — градиентная «шторка» над ним не нужна (это она висела белой полосой над Tasks)
+      'html[data-liry-pc][data-theme] #composer::before{display:none !important}',
       'html[data-liry-pc][data-theme] #pane-chat :is(.msg,.cbox,.hub-hello){animation:pcRise .22s ease both}',
 
       // сессии (как в мокапе: поиск, чёрная кнопка, профиль внизу)
@@ -171,16 +195,140 @@
       'html[data-liry-pc][data-theme] #tree .tn:hover,html[data-liry-pc][data-theme] #tree .modern-tree .li:hover{background:var(--bg3);transform:translateX(1px)}',
       'html[data-liry-pc][data-theme] #pane-side .side-pane.show{animation:pcFade .2s ease both}',
       'html[data-liry-pc][data-theme] #side-tabs button{transition:color .16s,box-shadow .2s var(--pc-ease)}',
+      // общие анимации: мягкое нажатие и подъём при наведении для всех кнопок интерфейса
+      'html[data-liry-pc][data-theme] button{transition:transform .16s var(--pc-ease),background-color .18s,color .18s,border-color .18s,opacity .18s}',
+      'html[data-liry-pc][data-theme] :is(.btn,.ibtn,.attach-btn,.hud-pill,.hud-icon-btn,.pc-s-ren):hover{transform:translateY(-1px)}',
+      'html[data-liry-pc][data-theme] button:not(.pc-winbtn):not(.pc-sess):not(.pc-tgl):not(.hub-card):not(#send):active{transform:scale(.95)}',
+      'html[data-liry-pc][data-theme] #top .pill-ibtn:hover{transform:translateY(-1px) scale(1.06)}',
+      'html[data-liry-pc][data-theme] #side-tabs button:hover,html[data-liry-pc][data-theme] .pc-s-tools button:hover{color:var(--fg)}',
+      'html[data-liry-pc][data-theme] .pc-s-tools button:active{transform:scale(.92)}',
+      // появление иерархии/команд — лёгкий слайд с масштабом
+      '@keyframes pcPanelL{from{opacity:0;transform:translateX(-18px) scale(.985)}to{opacity:1;transform:none}}',
+      '@keyframes pcPanelR{from{opacity:0;transform:translateX(18px) scale(.985)}to{opacity:1;transform:none}}',
+      'html[data-liry-pc][data-theme] #pane-files{animation:pcPanelL .26s var(--pc-ease) both !important}',
+      'html[data-liry-pc][data-theme] #pane-side{animation:pcPanelR .26s var(--pc-ease) both !important}',
     ].join('\n');
     document.head.append(st);
 
-    // полоска перетаскивания + двойной клик = развернуть/свернуть (в Tauri окно нативное)
+    // полоска перетаскивания + двойной клик = развернуть/свернуть
     if(!root.hasAttribute('data-liry-tauri')){
       const drag=document.createElement('div');
       drag.id='pc-drag';
       document.body.append(drag);
       drag.addEventListener('dblclick',()=>D.send('win:maximize',{}));
+    } else {
+      // Tauri: окно без системной рамки — своя шапка: бренд «Liry Code» над поиском,
+      // кнопки свернуть/развернуть/закрыть в стиле Liry, перетаскивание и ресайз за края
+      try{
+        const O=window.OCM;
+        const SVG={
+          min:'<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M3.5 8h9"/></svg>',
+          max:'<svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><rect x="3" y="3" width="10" height="10" rx="2.2"/></svg>',
+          x:'<svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M4 4l8 8M12 4l-8 8"/></svg>'
+        };
+        const bar=document.createElement('div');
+        bar.id='pc-title';
+        const brand=document.createElement('div');
+        brand.className='pc-brand';
+        try{ if(O&&O.icon){ const ic=O.icon('logo'); if(ic)brand.append(ic); } }catch(e){}
+        brand.append(document.createTextNode('Liry Code'));
+        const winBox=document.createElement('div');
+        winBox.className='pc-win';
+        const wbtn=(cls,svg,label,fn)=>{
+          const b=document.createElement('button');
+          b.type='button';b.className='pc-winbtn '+cls;b.title=label;b.setAttribute('aria-label',label);
+          b.innerHTML=svg;
+          b.addEventListener('click',e=>{e.stopPropagation();fn()});
+          return b;
+        };
+        winBox.append(
+          wbtn('min',SVG.min,O.tr('Minimize','Свернуть'),()=>D.send('win:minimize',{})),
+          wbtn('max',SVG.max,O.tr('Maximize','Развернуть'),()=>D.send('win:maximize',{})),
+          wbtn('x',SVG.x,O.tr('Close','Закрыть'),()=>D.send('win:close',{}))
+        );
+        bar.append(brand,winBox);
+        bar.addEventListener('mousedown',e=>{
+          if(e.button!==0)return;
+          if(e.target&&e.target.closest&&e.target.closest('.pc-winbtn'))return;
+          D.send('win:drag',{});
+        });
+        bar.addEventListener('dblclick',e=>{
+          if(e.target&&e.target.closest&&e.target.closest('.pc-winbtn'))return;
+          D.send('win:maximize',{});
+        });
+        document.body.append(bar);
+        ['w','e','n','s','nw','ne','sw','se'].forEach(dir=>{
+          const el=document.createElement('div');
+          el.className='pc-rs pc-rs-'+dir;
+          el.addEventListener('mousedown',e=>{ if(e.button===0){ e.preventDefault(); D.send('win:resize',{dir:dir.toUpperCase()}); } });
+          document.body.append(el);
+        });
+      }catch(e){}
     }
+
+    // Стилизованное выделение текста: вместо системной синей заливки — ч/б капсулы
+    // со скруглёнными углами и тонким контуром, в тон теме (светлая/тёмная).
+    // Реальный ::selection в Chromium не умеет border-radius/outline, поэтому рисуем
+    // подложку по client-rect'ам выделения, а нативное выделение делаем прозрачным.
+    try{
+      const selStyle=document.createElement('style');
+      selStyle.textContent=[
+        // поля ввода оставляем с обычным (но ч/б) выделением, чтобы было видно, что выделено
+        'html[data-liry-pc] ::selection{background:transparent !important;color:inherit !important;text-shadow:none !important}',
+        'html[data-liry-pc] :is(input,textarea,[contenteditable="true"])::selection{background:color-mix(in srgb,var(--fg) 22%,transparent) !important;color:inherit !important}',
+        '#pc-sel{position:fixed;inset:0;pointer-events:none;z-index:35;overflow:hidden}',
+        '#pc-sel i{position:absolute;display:block;border-radius:7px;background:color-mix(in srgb,var(--fg) 12%,transparent);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--fg) 46%,transparent)}',
+        'html[data-theme="opencode"] #pc-sel i,#pc-sel i.pc-sel-dark{background:color-mix(in srgb,var(--fg) 13%,transparent);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--fg) 58%,transparent)}',
+      ].join('\n');
+      document.head.append(selStyle);
+      const layer=document.createElement('div');
+      layer.id='pc-sel';layer.setAttribute('aria-hidden','true');
+      document.body.append(layer);
+      let selRaf=0,lastKey='';
+      const drawSel=()=>{
+        selRaf=0;
+        const sel=window.getSelection?window.getSelection():null;
+        if(!sel||sel.isCollapsed||!sel.rangeCount){ if(layer.childNodes.length)layer.textContent='';lastKey='';return; }
+        const range=sel.getRangeAt(0);
+        const anc=range.commonAncestorContainer;
+        const hostEl=anc.nodeType===1?anc:anc.parentElement;
+        if(!hostEl||hostEl.closest('input,textarea,[contenteditable="true"],.sh-root,.lc-drop-root,.mm,.xterm')){ if(layer.childNodes.length)layer.textContent='';return; }
+        if(!hostEl.closest('#msgs,#agentlog,#pane-news,#pc-sessions,#pane-side,#pane-files,#top')){ if(layer.childNodes.length)layer.textContent='';return; }
+        let rects=[];
+        try{rects=range.getClientRects()}catch(e){return}
+        const dark=document.documentElement.dataset.theme==='opencode';
+        // ключ для пропуска лишних перерисовок
+        let key=dark?'d':'l';
+        const smooth=[];
+        for(let k=0;k<rects.length&&smooth.length<400;k++){
+          const r=rects[k];
+          if(r.width<2||r.height<2)continue;
+          if(r.bottom<-20||r.top>innerHeight+20||r.right<0||r.left>innerWidth)continue;
+          smooth.push(r);
+          key+='|'+Math.round(r.left)+','+Math.round(r.top)+','+Math.round(r.width)+','+Math.round(r.height);
+        }
+        if(key===lastKey)return;
+        lastKey=key;
+        const frag=document.createDocumentFragment();
+        for(const r of smooth){
+          const i=document.createElement('i');
+          if(dark)i.className='pc-sel-dark';
+          i.style.left=(r.left-2)+'px';
+          i.style.top=(r.top+.5)+'px';
+          i.style.width=(r.width+4)+'px';
+          i.style.height=(r.height-1)+'px';
+          frag.append(i);
+        }
+        layer.textContent='';
+        layer.append(frag);
+      };
+      const queueSel=()=>{if(!selRaf)selRaf=requestAnimationFrame(drawSel)};
+      document.addEventListener('selectionchange',queueSel);
+      window.addEventListener('scroll',queueSel,true);
+      window.addEventListener('resize',queueSel);
+      // виртуальные списки/стриминг текста могут менять выделение без selectionchange
+      setInterval(queueSel,450);
+    }catch(e){}
 
     // полный экран: main шлёт событие, прячем отступ от кнопок окна
     if(window.OCM&&window.OCM.on)window.OCM.on('pc-fullscreen',d=>root.classList.toggle('pc-fullscreen',!!(d&&d.on)));

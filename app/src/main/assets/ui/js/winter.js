@@ -26,6 +26,7 @@ const wanted=()=>season()&&S.opts.winter!==false;
 // [селектор, предельная высота слоя]
 const TARGETS=[['.top-menu-btn',10],['.top-right-pill',10],['.liry-ring',10],['.liry-pill',6],['#composer .cbox',15],['.hub-card',11]];
 const piles=new Map();                              // сугробы живут, даже пока кнопка скрыта
+let dragId=null,dragX=0,dragY=0;
 let cv=null,cx=null,W=0,H=0,visH=0,flakes=[],loose=[],boxes=[],wind=0,raf=0,last=0,age=0,tiltAt=0,drift=0,tilt={since:null,dir:0};
 const radCache=new WeakMap();
 const rnd=(a,b)=>a+Math.random()*(b-a);
@@ -143,21 +144,41 @@ function frame(t){
     cx.globalAlpha=1;
   }
 }
-// нажали на снег — он осыпается именно в этом месте
-function tap(e){
-  if(!cv||(e.target.closest&&e.target.closest('.sh-root,.lc-drop-root,.mm')))return;
-  const x=e.clientX,y=e.clientY;
+// снег в точке (x, y): power — доля снега, которую снимаем за одно касание
+function shedAt(x,y,power,withPuffs){
   for(const b of boxes){
     const k=Math.round((x-b.x0)/STEP);if(k<-2||k>b.p.n+1)continue;
     const c=Math.max(0,Math.min(b.p.n-1,k)),top=edge(b,b.x0+c*STEP);
     if(y<top-b.p.h[c]-12||y>top+9||b.p.h[c]<1)continue;
-    const R=8;                                          // ±24 px вокруг пальца
+    const R=8;                                          // ±24 px вокруг курсора
     for(let i=Math.max(0,c-R);i<=Math.min(b.p.n-1,c+R);i++){
-      const cut=b.p.h[i]*Math.min(1,1.35*(1-Math.abs(i-c)/(R+1)));
-      if(cut>1){const px=b.x0+i*STEP;puff(px,edge(b,px)-cut,(i-c)*7,-20);puff(px,edge(b,px)-cut*.4,(i-c)*5,0)}
-      b.p.h[i]-=cut}
+      const cut=b.p.h[i]*Math.min(1,1.35*(1-Math.abs(i-c)/(R+1)))*power;
+      if(cut>.5&&withPuffs&&Math.random()<.3){const px=b.x0+i*STEP;puff(px,edge(b,px)-cut,(i-c)*7,-20)}
+      b.p.h[i]-=cut;
+    }
   }
 }
+// нажали на снег — он осыпается именно в этом месте
+function tap(e){
+  if(!cv||(e.target.closest&&e.target.closest('.sh-root,.lc-drop-root,.mm')))return;
+  if(e.pointerType==='mouse'&&e.button!==0)return;
+  shedAt(e.clientX,e.clientY,1,true);
+  dragId=e.pointerId;dragX=e.clientX;dragY=e.clientY;
+}
+// зажали и ведём курсором/пальцем — снег плавно стирается по траектории
+function dragMove(e){
+  if(dragId==null||e.pointerId!==dragId)return;
+  if(!cv||(e.target.closest&&e.target.closest('.sh-root,.lc-drop-root,.mm')))return;
+  const dx=e.clientX-dragX,dy=e.clientY-dragY,dist=Math.hypot(dx,dy);
+  if(dist<1)return;
+  // идём мелкими шагами (~3 px), чтобы след был непрерывным и без «дыр»
+  const steps=Math.min(40,Math.max(1,Math.floor(dist/3)));
+  for(let s=1;s<=steps;s++){
+    shedAt(dragX+dx*s/steps,dragY+dy*s/steps,.2,Math.random()<.35);
+  }
+  dragX=e.clientX;dragY=e.clientY;
+}
+function dragEnd(e){if(dragId!=null&&(e.pointerId==null||e.pointerId===dragId))dragId=null}
 // повернули телефон сильно и надолго — снег слетает в ту сторону, куда повернули
 function motion(e){
   const g=e.accelerationIncludingGravity;if(!g||g.x==null||!cv)return;
@@ -172,13 +193,16 @@ function motion(e){
   }
   drift=Math.max(0,drift-.03);age=0;
 }
-function stop(){cancelAnimationFrame(raf);raf=0;if(cv){cv.remove();cv=null;cx=null}loose=[];window.removeEventListener('devicemotion',motion);window.removeEventListener('pointerdown',tap,true)}
+function stop(){cancelAnimationFrame(raf);raf=0;if(cv){cv.remove();cv=null;cx=null}loose=[];dragId=null;window.removeEventListener('devicemotion',motion);window.removeEventListener('pointerdown',tap,true);window.removeEventListener('pointermove',dragMove,true);window.removeEventListener('pointerup',dragEnd,true);window.removeEventListener('pointercancel',dragEnd,true)}
 function start(){
   if(cv)return;
   cv=document.createElement('canvas');cv.id='winter';cv.setAttribute('aria-hidden','true');document.body.append(cv);
   cx=cv.getContext('2d');size();last=0;tilt={since:null,dir:0};
   window.addEventListener('devicemotion',motion,{passive:true});
   window.addEventListener('pointerdown',tap,{capture:true,passive:true});
+  window.addEventListener('pointermove',dragMove,{capture:true,passive:true});
+  window.addEventListener('pointerup',dragEnd,{capture:true,passive:true});
+  window.addEventListener('pointercancel',dragEnd,{capture:true,passive:true});
   raf=requestAnimationFrame(frame);
 }
 function sync(){if(wanted()&&!document.hidden&&!matchMedia('(prefers-reduced-data: reduce)').matches)start();else stop()}

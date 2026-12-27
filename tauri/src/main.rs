@@ -1730,7 +1730,8 @@ fn handle_conn(app: Arc<App>, stream: std::net::TcpStream) -> std::io::Result<()
                 let v: Value = serde_json::from_str(&body).unwrap_or(json!({}));
                 let ch = v["channel"].as_str().unwrap_or("");
                 match ch {
-                    "win:maximize" | "win:minimize" | "win:close" => win_ctl(&app, ch),
+                    "win:maximize" | "win:minimize" | "win:close" | "win:drag" | "win:fullscreen" => win_ctl(&app, ch),
+                    "win:resize" => { win_resize(&app, v["payload"]["dir"].as_str().unwrap_or("")); }
                     "tts:started" => {
                         let gen = v["payload"]["gen"].as_u64().unwrap_or(0);
                         let id = v["payload"]["id"].as_u64().unwrap_or(0);
@@ -1790,9 +1791,62 @@ fn win_ctl(app: &Arc<App>, ch: &str) {
             "win:maximize" => { if w.is_maximized().unwrap_or(false) { let _ = w.unmaximize(); } else { let _ = w.maximize(); } }
             "win:minimize" => { let _ = w.minimize(); }
             "win:close" => { let _ = w.close(); }
+            "win:drag" => { let _ = w.start_dragging(); }
+            "win:fullscreen" => { let _ = w.set_fullscreen(!w.is_fullscreen().unwrap_or(false)); }
             _ => {}
         }
     }
+}
+
+fn win_resize(app: &Arc<App>, dir: &str) {
+    // у WebviewWindow нет start_resize_dragging, поэтому тянем край окна сами:
+    // пока зажата ЛКМ — двигаем/меняем размер окна по смещению курсора от точки нажатия
+    let d = dir.to_uppercase();
+    let Some(w) = app.win.lock().unwrap_or_else(|e| e.into_inner()).clone() else { return };
+    thread::spawn(move || {
+        #[cfg(windows)]
+        unsafe {
+            use std::ffi::c_void;
+            #[repr(C)] struct POINT { x: i32, y: i32 }
+            #[link(name = "user32")]
+            extern "system" {
+                fn GetCursorPos(p: *mut POINT) -> i32;
+                fn GetAsyncKeyState(vk: i32) -> i16;
+                fn SetWindowPos(h: *mut c_void, after: *mut c_void, x: i32, y: i32, cx: i32, cy: i32, flags: u32) -> i32;
+            }
+            let Ok(h) = w.hwnd() else { return };
+            let hwnd = h.0 as *mut c_void;
+            if hwnd.is_null() { return; }
+            let mut start = POINT { x: 0, y: 0 };
+            if GetCursorPos(&mut start) == 0 { return; }
+            let ox = w.outer_position().map(|p| p.x).unwrap_or(0);
+            let oy = w.outer_position().map(|p| p.y).unwrap_or(0);
+            let ow = w.outer_size().map(|s| s.width as i32).unwrap_or(1280);
+            let oh = w.outer_size().map(|s| s.height as i32).unwrap_or(820);
+            let (min_w, min_h) = (1024i32, 640i32);
+            let (mut lx, mut ly, mut lw, mut lh) = (ox, oy, ow, oh);
+            loop {
+                if GetAsyncKeyState(1) & 0x8000u16 as i16 == 0 { break; } // VK_LBUTTON отпущена
+                let mut p = POINT { x: 0, y: 0 };
+                if GetCursorPos(&mut p) == 0 { break; }
+                let dx = p.x - start.x;
+                let dy = p.y - start.y;
+                let (mut nx, mut ny, mut nw, mut nh) = (ox, oy, ow, oh);
+                if d.contains('E') { nw = (ow + dx).max(min_w); }
+                if d.contains('S') { nh = (oh + dy).max(min_h); }
+                if d.contains('W') { nw = (ow - dx).max(min_w); nx = ox + (ow - nw); }
+                if d.contains('N') { nh = (oh - dy).max(min_h); ny = oy + (oh - nh); }
+                if (nx, ny, nw, nh) != (lx, ly, lw, lh) {
+                    lx = nx; ly = ny; lw = nw; lh = nh;
+                    // SWP_NOZORDER | SWP_NOACTIVATE
+                    SetWindowPos(hwnd, std::ptr::null_mut(), lx, ly, lw, lh, 0x0004 | 0x0010);
+                }
+                thread::sleep(Duration::from_millis(12));
+            }
+        }
+        #[cfg(not(windows))]
+        { let _ = (w, d); }
+    });
 }
 
 // ======================== голосовой ввод (sherpa-onnx, офлайн, C API) ========================
@@ -2206,6 +2260,7 @@ fn main() {
             let url = tauri::WebviewUrl::External(format!("http://127.0.0.1:{}/index.html", port).parse().unwrap());
             let win = tauri::WebviewWindowBuilder::new(app, "main", url)
                 .title("Liry Code")
+                .decorations(false)
                 .inner_size(1280.0, 820.0)
                 .min_inner_size(1024.0, 640.0)
                 .build()?;

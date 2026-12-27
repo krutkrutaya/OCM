@@ -245,6 +245,11 @@ O.on&&O.on('open',closeMenu);
 // текст без служебных тегов и разметки — для копирования, цитаты и озвучки
 const plain=t=>String(t||'')
   .replace(/```(viz|svg)[\s\S]*?(```|$)/g,'[схема]')
+  // кнопки-действия и прочая HTML-разметка в превью меню — только читаемый текст
+  .replace(/<button\b[^>]*>([\s\S]*?)<\/button>/gi,'$1')
+  .replace(/<br\s*\/?>/gi,'\n')
+  .replace(/<\/(?:p|div|li|h[1-6]|tr)>/gi,'\n')
+  .replace(/<\/?[a-zA-Z][^>]*>/g,'')
   .replace(/\[(?:react|icon|choices|sticker|стикер|e|эмодзи)\s*:[^\]\n]*\]/gi,'')
   .replace(/\*\*|__/g,'').replace(/^#{1,6}\s+/gm,'')
   .replace(/\n{3,}/g,'\n\n').trim();

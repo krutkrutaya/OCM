@@ -50,12 +50,22 @@ async function startPty(){
   try{if(!pty)pty=await api('POST','/pty',{cwd:S.dir,title:'shell'});
     wsid='w'+Date.now().toString(36);OC.wsOpen(wsid,'/pty/'+pty.id+'/connect?directory='+encodeURIComponent(S.dir))}
   catch(e){term.write('\r\n\x1b[31mТерминал недоступен: '+(e.message||'ошибка')+'\x1b[0m\r\nИспользуйте вкладку «Агент», чтобы запускать команды.\r\n')}}
+let shellInit=false;
+// Windows PowerShell 5.1 с PSReadLine 2.2 показывает «призрачные» серые подсказки из истории
+// прямо в строке ввода — новичку это выглядит как мусор в тексте. Отключаем предсказания и чистим экран.
+function maybeInitShell(txt){
+  if(shellInit||!wsid||sub!=='shell')return;
+  const s=String(txt||'');
+  if(!/PowerShell|PSReadLine|Microsoft Corporation/i.test(s))return;
+  shellInit=true;
+  setTimeout(()=>{try{if(wsid)OC.wsSend(wsid,'Set-PSReadLineOption -PredictionSource None; Clear-Host\r')}catch(e){}},420);
+}
 function onWs(d){if(d.id!==wsid)return;
   if(d.t==='open'){setTimeout(doFit,50)}
-  else if(d.t==='msg')term.write(d.d);
+  else if(d.t==='msg'){term.write(d.d);maybeInitShell(d.d)}
   else if(d.t==='bin'){const bin=atob(d.d),u=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)u[i]=bin.charCodeAt(i);term.write(u)}
-  else if(d.t==='close'||d.t==='err'){term.write('\r\n\x1b[33m[сессия закрыта — нажмите кнопку обновления вверху, чтобы запустить новый shell]\x1b[0m\r\n');wsid=null}}
+  else if(d.t==='close'||d.t==='err'){term.write('\r\n\x1b[33m[сессия закрыта — нажмите кнопку обновления вверху, чтобы запустить новый shell]\x1b[0m\r\n');wsid=null;shellInit=false}}
 async function restart(){if(sub==='agent'){rebuildLog();return}
-  if(wsid){OC.wsClose(wsid);wsid=null}if(pty){api('DELETE','/pty/'+pty.id).catch(()=>{});pty=null}if(term)term.reset();startPty()}
+  shellInit=false;if(wsid){OC.wsClose(wsid);wsid=null}if(pty){api('DELETE','/pty/'+pty.id).catch(()=>{});pty=null}if(term)term.reset();startPty()}
 bus.on('dir',()=>{if(wsid){OC.wsClose(wsid);wsid=null}pty=null;if(term)term.reset()});
 })();
