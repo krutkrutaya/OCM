@@ -383,9 +383,9 @@ fn rpc(app: &Arc<App>, name: &str, args: &[Value]) -> Value {
     match name {
         "state" => {
             let uid = app.uid();
+            let core_ver = std::fs::read_to_string(core_path_of(app).parent().unwrap_or(Path::new(".")).join("version")).unwrap_or_default();
             let p = app.prefs.lock().unwrap();
             let c = app.core.lock().unwrap();
-            let core_ver = std::fs::read_to_string(core_path_of(app).parent().unwrap_or(Path::new(".")).join("version")).unwrap_or_default();
             Value::String(json!({
                 "version": "2.5.0",
                 "code": 0,
