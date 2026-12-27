@@ -1,0 +1,48 @@
+// Загрузчик оболочки Tauri: в Electron/Android window.OCG уже есть, здесь его
+// создаёт этот файл через синхронный XHR к локальному Rust-серверу.
+// Подключается в index.html ПЕРВЫМ, до gate.js.
+(function(){
+  if(window.OCG) return; // Electron/Android — ничего не делаем
+  var host=location.hostname;
+  if(host!=='127.0.0.1'&&host!=='localhost') return;
+  document.documentElement.setAttribute('data-liry-tauri','1');
+
+  function postSync(url,body){
+    try{
+      var x=new XMLHttpRequest();
+      x.open('POST',url,false);
+      x.setRequestHeader('Content-Type','application/json');
+      x.send(body||'{}');
+      return x.responseText;
+    }catch(e){return '';}
+  }
+
+  window.OCG={
+    claim:function(){ return postSync('/_rpc/claim','{}'); },
+    run:function(key,name,args){ return postSync('/_rpc/run',JSON.stringify({key:key,name:name,args:args}))||'{}'; }
+  };
+
+  // события из Rust: {name, data}
+  try{
+    var es=new EventSource('/_events');
+    es.onmessage=function(ev){
+      try{
+        var m=JSON.parse(ev.data);
+        if(!m||!m.name) return;
+        if(m.name==='_ld'){ dispatch(m.data.channel, m.data.payload); return; }
+        if(window.OCEvent) window.OCEvent(m.name, m.data||{});
+      }catch(e){}
+    };
+  }catch(e){}
+
+  // LiryDesktop-канал (звук/микрофон/окно)
+  var subs={};
+  window.LiryDesktop={
+    on:function(ch,cb){ (subs[ch]=subs[ch]||[]).push(cb); return function(){}; },
+    send:function(ch,payload){ postSync('/_rpc/ld',JSON.stringify({channel:ch,payload:payload||{}})); }
+  };
+  function dispatch(ch,payload){
+    var list=subs[ch];
+    if(list) for(var i=0;i<list.length;i++){ try{list[i](payload)}catch(e){} }
+  }
+})();

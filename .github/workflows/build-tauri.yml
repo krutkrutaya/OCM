@@ -1,0 +1,131 @@
+name: Build PC (Tauri/Rust)
+
+# Нативная Windows-сборка Liry Code на Tauri v2 + Rust-бэкенд (tauri/).
+# UI тот же (app/src/main/assets/ui), ядро opencode 1.x то же, мост тот же.
+# Сборка только здесь, локальные билды запрещены.
+
+on:
+  push:
+    branches: [main, pc-port]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  VERSION_NAME: "2.5.0"
+  OPENCODE_TAG: v1.19.6
+  ASR_RU: sherpa-onnx-streaming-zipformer-small-ru-vosk-int8-2025-08-16
+  RELEASES_TOKEN: ${{ secrets.RELEASES_TOKEN }}
+
+jobs:
+  build:
+    runs-on: windows-2022
+    timeout-minutes: 120
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Force LF checkout
+        run: git config --global core.autocrlf false
+
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Hub tests
+        run: node --test cloudflare/hub/test/pool.test.mjs cloudflare/hub/test/worker.test.mjs
+      - name: UI unit checks
+        run: node tests/unit.js
+      - name: Desktop (electron port) tests
+        run: node --test desktop/test/
+      - name: Rust check (tauri backend)
+        working-directory: tauri
+        run: cargo check --locked
+
+      - name: UI assets (libraries and file icons)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PYTHON: python
+        run: |
+          echo "opencode_core=$OPENCODE_TAG" > runtime-info.txt
+          bash scripts/fetch-ui-deps.sh
+
+      - name: Hub URL
+        env:
+          HUB_URL: ${{ secrets.HUB_URL }}
+        run: |
+          if [ -n "$HUB_URL" ]; then
+            printf "window.LIRY_HUB=%s;\n" "$(printf '%s' "${HUB_URL%/}" | node -e 'let d="";process.stdin.on("data",c=>d+=c).on("end",()=>process.stdout.write(JSON.stringify(d)))')" > app/src/main/assets/ui/js/hubconfig.js
+          fi
+
+      - name: Core (opencode windows-x64) into tauri resources
+        run: |
+          mkdir -p tauri/resources/core
+          curl -fL --retry 3 -o core.zip "https://github.com/anomalyco/opencode/releases/download/$OPENCODE_TAG/opencode-windows-x64.zip"
+          /c/Windows/System32/tar.exe -xf core.zip -C tauri/resources/core
+          test -f tauri/resources/core/opencode.exe
+          echo "$OPENCODE_TAG" > tauri/resources/core/version
+          rm -f core.zip
+
+      - name: Voice + ASR resources
+        run: |
+          mkdir -p tauri/resources/voice tauri/resources/asr
+          curl -fL --retry 3 -o voice.tar.bz2 "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/vits-piper-ru_RU-irina-medium.tar.bz2"
+          tar -xjf voice.tar.bz2 -C tauri/resources/voice
+          curl -fL --retry 3 -o asr.tar.bz2 "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/$ASR_RU.tar.bz2"
+          tar -xjf asr.tar.bz2 -C tauri/resources/asr
+          mv "tauri/resources/asr/$ASR_RU" tauri/resources/asr/ru-vosk
+          rm -f voice.tar.bz2 asr.tar.bz2
+
+      - name: Icons
+        run: |
+          # иконки лежат в репо (tauri/icons), тут только валидация
+          test -f tauri/icons/icon.ico
+          test -f tauri/icons/128x128.png
+
+      - name: npm deps (tauri cli)
+        working-directory: tauri
+        run: npm ci
+
+      - name: Build (nsis, x86_64-msvc)
+        working-directory: tauri
+        run: npx tauri build --bundles nsis --target x86_64-pc-windows-msvc
+
+      - name: Rename artifacts
+        run: |
+          ls -la tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/ 2>/dev/null || true
+          find tauri/target -name "*.exe" -path "*nsis*" | head
+          SETUP=$(find tauri/target -name "*.exe" -path "*nsis*" | head -n1)
+          test -n "$SETUP"
+          cp "$SETUP" "Liry-Code-PC-$VERSION_NAME-${GITHUB_RUN_NUMBER}-Setup.exe"
+          # portable: сам бинарник рядом с ресурсами
+          cp tauri/target/x86_64-pc-windows-msvc/release/liry-code-pc.exe "Liry-Code-PC-$VERSION_NAME-${GITHUB_RUN_NUMBER}.exe" 2>/dev/null || true
+
+      - name: Upload artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Liry-Code-PC-tauri-win-x64
+          path: Liry-Code-PC-*.exe
+          if-no-files-found: ignore
+
+      - name: Publish pre-release (branch build)
+        if: github.ref != 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="beta-tauri-${{ github.run_number }}"
+          if gh release view "$TAG" > /dev/null 2>&1; then
+            gh release upload "$TAG" Liry-Code-PC-*.exe --clobber
+          else
+            gh release create "$TAG" Liry-Code-PC-*.exe \
+              --title "Liry Code PC (Tauri/Rust) $VERSION_NAME beta (build ${{ github.run_number }})" \
+              --notes "Нативная сборка на Tauri v2 + Rust." --prerelease
+          fi

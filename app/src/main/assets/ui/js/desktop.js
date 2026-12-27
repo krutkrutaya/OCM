@@ -32,6 +32,8 @@
       '}',
       'html[data-liry-pc][data-theme][data-pc-files="0"]{--pc-files:0px}',
       'html[data-liry-pc][data-theme][data-pc-side="0"]{--pc-side:0px}',
+      // Tauri: нативный заголовок окна, отступ под кнопки окна не нужен
+      'html[data-liry-tauri][data-theme]{--sai-t:8px !important}',
 
       // перф: без снега и тяжёлого blur, анимации только там, где нужны
       'html[data-liry-pc][data-theme] *{-webkit-backdrop-filter:none !important;backdrop-filter:none !important}',
@@ -94,11 +96,13 @@
     ].join('\n');
     document.head.append(st);
 
-    // полоска перетаскивания + двойной клик = развернуть/свернуть
-    const drag=document.createElement('div');
-    drag.id='pc-drag';
-    document.body.append(drag);
-    drag.addEventListener('dblclick',()=>D.send('win:maximize',{}));
+    // полоска перетаскивания + двойной клик = развернуть/свернуть (в Tauri окно нативное)
+    if(!root.hasAttribute('data-liry-tauri')){
+      const drag=document.createElement('div');
+      drag.id='pc-drag';
+      document.body.append(drag);
+      drag.addEventListener('dblclick',()=>D.send('win:maximize',{}));
+    }
 
     // полный экран: main шлёт событие, прячем отступ от кнопок окна
     if(window.OCM&&window.OCM.on)window.OCM.on('pc-fullscreen',d=>root.classList.toggle('pc-fullscreen',!!(d&&d.on)));
