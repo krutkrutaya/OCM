@@ -265,7 +265,7 @@ O.openConnect=async()=>{
     const sorted=[...all].sort((a,b)=>{const ca=conn.has(a.id)?0:1,cb=conn.has(b.id)?0:1;if(ca!==cb)return ca-cb;const pa=POP.indexOf(a.id),pb=POP.indexOf(b.id);return(pa<0?99:pa)-(pb<0?99:pb)||name(a).localeCompare(name(b))});
     sorted.filter(p=>!f||(name(p)+p.id).toLowerCase().includes(f)).forEach(p=>list.append(O.listRow('cloud',name(p),p.id==='opencode'?'Бесплатные модели без ключа — добавьте ключ Zen для платных':p.id,conn.has(p.id)?O.icon('check','ok'):null,()=>pick(p))))};
   body.textContent='';
-  body.append(h('button',{class:'btn wide',style:{margin:'8px 0'},onclick:()=>O.openCustomProvider(s)},O.icon('cpu'),'Свой провайдер / Прозвон моделей'));
+  body.append(h('button',{class:'btn wide',style:{margin:'8px 0'},onclick:()=>O.openCustomProvider(s)},O.icon('cpu'),O.tr('Custom provider / Probe models','Свой провайдер / Прозвон моделей')));
   body.append(q,list);draw();
   const after=async()=>{try{await api('POST','/instance/dispose',null)}catch{}await O.loadMeta();O.toast('Подключено');s.close()};
   const pick=p=>{const ms=(auth[p.id]||[]).map((m,i)=>({m,i})).filter(x=>p.id!=='opencode'||x.m.type!=='oauth');if(!ms.length)ms.push({m:{type:'api',label:'API-ключ'},i:0});
@@ -412,7 +412,16 @@ O.openCustomProvider=(parentSheet,editPid)=>{
     {id:'google-openai',name:'Gemini API',url:'https://generativelanguage.googleapis.com/v1beta/openai',proto:'@ai-sdk/openai-compatible',icon:'cube',models:'gemini-2.5-flash, gemini-2.5-pro'},
     {id:'anthropic-custom',name:'Anthropic Relay',url:'https://api.anthropic.com/v1',proto:'@ai-sdk/anthropic',icon:'shield',models:'claude-sonnet-4-20250514'},
     {id:'together',name:'Together AI',url:'https://api.together.xyz/v1',proto:'@ai-sdk/openai-compatible',icon:'code',models:''},
-    {id:'nvidia',name:'NVIDIA NIM',url:'https://integrate.api.nvidia.com/v1',proto:'@ai-sdk/openai-compatible',icon:'cpu',models:''}
+    {id:'nvidia',name:'NVIDIA NIM',url:'https://integrate.api.nvidia.com/v1',proto:'@ai-sdk/openai-compatible',icon:'cpu',models:''},
+    {id:'niceai',name:'NiceAI',url:'https://api.niceai.ru/v1',proto:'@ai-sdk/openai-compatible',icon:'sparkles',models:''},
+    {id:'xai',name:'xAI (Grok)',url:'https://api.x.ai/v1',proto:'@ai-sdk/openai-compatible',icon:'bot',models:'grok-3, grok-3-mini'},
+    {id:'mistral',name:'Mistral',url:'https://api.mistral.ai/v1',proto:'@ai-sdk/openai-compatible',icon:'wave',models:''},
+    {id:'cerebras',name:'Cerebras',url:'https://api.cerebras.ai/v1',proto:'@ai-sdk/openai-compatible',icon:'zap',models:''},
+    {id:'fireworks',name:'Fireworks',url:'https://api.fireworks.ai/inference/v1',proto:'@ai-sdk/openai-compatible',icon:'flame',models:''},
+    {id:'github-models',name:'GitHub Models',url:'https://models.github.ai/inference',proto:'@ai-sdk/openai-compatible',icon:'branch',models:''},
+    {id:'moonshotai',name:'Moonshot (Kimi)',url:'https://api.moonshot.ai/v1',proto:'@ai-sdk/openai-compatible',icon:'globe',models:'kimi-k2-0905-preview'},
+    {id:'zai',name:'Z.ai (GLM)',url:'https://api.z.ai/api/paas/v4',proto:'@ai-sdk/openai-compatible',icon:'sparkles',models:'glm-4.6, glm-4.5-air'},
+    {id:'qwen',name:'Alibaba Qwen',url:'https://dashscope-intl.aliyuncs.com/compatible-mode/v1',proto:'@ai-sdk/openai-compatible',icon:'globe',models:''}
   ];
   const presets=h('div',{class:'preset-strip'},
     PRESETS.map(pr=>h('button',{class:'preset-chip',type:'button',onclick:e=>{

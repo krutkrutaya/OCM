@@ -90,6 +90,16 @@ jobs:
           tar -xjf asr.tar.bz2 -C tauri/resources/asr
           mv "tauri/resources/asr/$ASR_RU" tauri/resources/asr/ru-vosk
           rm -f voice.tar.bz2 asr.tar.bz2
+          # рантайм sherpa-onnx (готовые DLL, без сборки нативных крейтов) для офлайн-распознавания
+          curl -fL --retry 3 -o sherpa.tar.bz2 "https://github.com/k2-fsa/sherpa-onnx/releases/download/v1.13.2/sherpa-onnx-v1.13.2-win-x64-shared-MT-Release.tar.bz2"
+          tar -xjf sherpa.tar.bz2
+          mkdir -p tauri/resources/asr/sherpa
+          SHERPA_DIR="sherpa-onnx-v1.13.2-win-x64-shared-MT-Release/lib"
+          cp "$SHERPA_DIR/sherpa-onnx-c-api.dll" tauri/resources/asr/sherpa/
+          cp "$SHERPA_DIR/onnxruntime.dll" tauri/resources/asr/sherpa/
+          cp "$SHERPA_DIR/onnxruntime_providers_shared.dll" tauri/resources/asr/sherpa/
+          test -f tauri/resources/asr/sherpa/sherpa-onnx-c-api.dll
+          rm -rf sherpa.tar.bz2 sherpa-onnx-v1.13.2-win-x64-shared-MT-Release
 
       - name: Icons
         run: |

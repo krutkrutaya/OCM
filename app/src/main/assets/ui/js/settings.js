@@ -76,8 +76,18 @@ O.openSettings=()=>{
     setRow('sun',O.tr('Appearance','Внешний вид'),themeName,()=>O.openThemes(),'тема оформление акцент цвет шрифт стекло'),
     setRow('star','Лири',S.opts.anim===false?O.tr('Off','Откл'):O.tr('Animations','Анимации'),()=>O.openLirySettings(),'лири аватар анимации'),
     setRow('globe',O.tr('Language','Язык'),curLang==='en'?'English':'Русский',()=>{
-      const nxt=curLang==='en'?'ru':'en';O.store.set('lang',nxt);
-      O.toast(nxt==='en'?'Language changed to English':'Язык переключён на русский',1500);s.close();setTimeout(()=>location.reload(),400)},'язык language'),
+      // выбор языка списком с галочкой (раньше строка молча переключала «туда-обратно»)
+      const pick=code=>{
+        if(code===curLang){try{sh.close()}catch(e){}return}
+        O.store.set('lang',code);
+        O.toast(code==='en'?'Language changed to English':'Язык переключён на русский',1500);
+        try{sh.close()}catch(e){}try{s.close()}catch(e){}
+        setTimeout(()=>location.reload(),350);
+      };
+      const sh=O.sheet(O.tr('Language','Язык'),h('div',null,
+        O.listRow('globe','Русский','Russian',curLang==='ru'?O.icon('check','ok'):null,()=>pick('ru')),
+        O.listRow('globe','English','English',curLang==='en'?O.icon('check','ok'):null,()=>pick('en'))));
+    },'язык language'),
     setRow('mic',O.tr('Reply voice','Голос ответов'),(O.voiceName&&O.voiceName())||'',()=>O.openVoiceSettings&&O.openVoiceSettings(),'голос озвучка tts')));
   body.append(group(
     setRow('chip',O.tr('Models & providers','Модели и провайдеры'),modelName,()=>O.openModels(),'модели провайдеры api ключ'),

@@ -42,7 +42,6 @@
 
       // перф: без снега и тяжёлого blur, анимации только там, где нужны
       'html[data-liry-pc][data-theme] *{-webkit-backdrop-filter:none !important;backdrop-filter:none !important}',
-      'html[data-liry-pc][data-theme] #winter{display:none !important}',
 
       // зона перетаскивания окна — отдельная полоска под кнопками окна
       'html[data-liry-pc][data-theme] #pc-drag{position:fixed;top:0;left:0;right:0;height:34px;z-index:5;-webkit-app-region:drag;pointer-events:auto}',
@@ -122,8 +121,13 @@
       'html[data-liry-pc][data-theme] .pc-sess:hover{background:var(--bg3);transform:translateX(2px)}',
       'html[data-liry-pc][data-theme] .pc-sess:active{transform:scale(.98)}',
       'html[data-liry-pc][data-theme] .pc-sess.on{background:var(--bg3);font-weight:600}',
-      'html[data-liry-pc][data-theme] .pc-sess span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
+      'html[data-liry-pc][data-theme] .pc-sess{position:relative}',
+      'html[data-liry-pc][data-theme] .pc-sess .pc-s-t{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
       'html[data-liry-pc][data-theme] .pc-sess .pc-dot{flex:none;width:7px;height:7px;border-radius:50%;background:var(--acc)}',
+      'html[data-liry-pc][data-theme] .pc-s-ren{flex:none;display:grid;place-items:center;width:24px;height:24px;padding:0;border:0;border-radius:7px;background:transparent;color:var(--mut);cursor:pointer;opacity:0;transition:opacity .15s,background .15s,color .15s}',
+      'html[data-liry-pc][data-theme] .pc-sess:hover .pc-s-ren,html[data-liry-pc][data-theme] .pc-s-ren:focus-visible{opacity:1}',
+      'html[data-liry-pc][data-theme] .pc-s-ren:hover{background:var(--line);color:var(--fg)}',
+      'html[data-liry-pc][data-theme] .pc-s-ren .ic{width:14px;height:14px}',
       'html[data-liry-pc][data-theme] .pc-s-empty{color:var(--mut);font-size:12px;padding:8px 10px}',
       'html[data-liry-pc][data-theme] .pc-s-prof{display:flex;align-items:center;gap:10px;margin-top:8px;padding:9px 10px;border-radius:12px;border:1px solid var(--line);background:var(--bg2);cursor:pointer}',
       'html[data-liry-pc][data-theme] .pc-s-prof:hover{background:var(--bg3)}',
@@ -152,6 +156,21 @@
       'html[data-liry-pc][data-theme] .liry:hover{transform:scale(1.04)}',
       // лёгкий намёк на анимацию появления терминала/консоли
       'html[data-liry-pc][data-theme] #agentlog>*,html[data-liry-pc][data-theme] #xwrap>*{animation:pcRise .18s ease both}',
+      // анимации: только transform/opacity — без layout-скачков и blur
+      'html[data-liry-pc][data-theme] :is(#send,.pc-s-new,.pc-tgl,.hub-card){will-change:transform}',
+      'html[data-liry-pc][data-theme] #composer .cbox{transition:transform .2s var(--pc-ease),box-shadow .2s var(--pc-ease)}',
+      'html[data-liry-pc][data-theme] #composer .cbox:focus-within{transform:translateY(-1px)}',
+      'html[data-liry-pc][data-theme] #composer #send{transition:transform .16s var(--pc-ease),opacity .16s}',
+      'html[data-liry-pc][data-theme] #composer #send:hover{transform:scale(1.06)}',
+      'html[data-liry-pc][data-theme] #composer #send:active{transform:scale(.92)}',
+      'html[data-liry-pc][data-theme] .pc-s-search{transition:background .18s,box-shadow .18s}',
+      'html[data-liry-pc][data-theme] .pc-s-search:focus-within{background:var(--bg3)}',
+      'html[data-liry-pc][data-theme] .pc-s-prof{transition:transform .16s var(--pc-ease),background .16s}',
+      'html[data-liry-pc][data-theme] .pc-s-prof:hover{transform:translateY(-1px)}',
+      'html[data-liry-pc][data-theme] #tree .tn,html[data-liry-pc][data-theme] #tree .modern-tree .li{transition:background .14s,transform .14s var(--pc-ease)}',
+      'html[data-liry-pc][data-theme] #tree .tn:hover,html[data-liry-pc][data-theme] #tree .modern-tree .li:hover{background:var(--bg3);transform:translateX(1px)}',
+      'html[data-liry-pc][data-theme] #pane-side .side-pane.show{animation:pcFade .2s ease both}',
+      'html[data-liry-pc][data-theme] #side-tabs button{transition:color .16s,box-shadow .2s var(--pc-ease)}',
     ].join('\n');
     document.head.append(st);
 
@@ -166,13 +185,13 @@
     // полный экран: main шлёт событие, прячем отступ от кнопок окна
     if(window.OCM&&window.OCM.on)window.OCM.on('pc-fullscreen',d=>root.classList.toggle('pc-fullscreen',!!(d&&d.on)));
 
-    // снег на ПК выключен по умолчанию (лаг) — можно включить в настройках
+    // зимнее оформление (снег) включено по умолчанию — как в мобильной Liry Code
     setTimeout(()=>{
       try{
         const O=window.OCM;
-        if(O&&O.S&&O.S.opts&&O.S.opts.winter===undefined&&O.saveOpts){O.S.opts.winter=false;O.saveOpts();const w=document.getElementById('winter');if(w)w.remove()}
+        if(O&&O.S&&O.S.opts&&O.S.opts.winter===undefined&&O.saveOpts){O.S.opts.winter=true;O.saveOpts()}
       }catch(e){}
-    },800);
+    },600);
 
     // ---- сессии: постоянная левая колонка (как в мокапе) ----
     function buildSidebar(){
@@ -191,10 +210,10 @@
         (window.OCM_LIRY_ASSETS&&window.OCM_LIRY_ASSETS.poster)?h('img',{src:window.OCM_LIRY_ASSETS.poster,alt:''}):null,
         h('div',null,h('b',null,'Liry Code'),h('span',null,O.tr?O.tr('Local project','Локальный проект'):'Локальный проект')));
       const tools=h('div',{class:'pc-s-tools'},
-        h('button',{title:'Иерархия файлов',onclick:()=>{try{if(O.setTab)O.setTab('files')}catch(e){}}},O.icon?O.icon('folder'):null),
-        h('button',{title:'Лента',onclick:()=>{try{if(O.setTab)O.setTab('news')}catch(e){}}},O.icon?O.icon('chat'):null),
-        h('button',{title:'Команды и терминал',onclick:()=>{try{if(O.setTab)O.setTab('term')}catch(e){}}},O.icon?O.icon('terminal'):null),
-        h('button',{title:'Настройки',onclick:()=>O.openSettings&&O.openSettings()},O.icon?O.icon('sliders'):null));
+        h('button',{title:O.tr('File hierarchy','Иерархия файлов'),onclick:()=>{try{if(O.setTab)O.setTab('files')}catch(e){}}},O.icon?O.icon('folder'):null),
+        h('button',{title:O.tr('Feed','Лента'),onclick:()=>{try{if(O.setTab)O.setTab('news')}catch(e){}}},O.icon?O.icon('chat'):null),
+        h('button',{title:O.tr('Commands & terminal','Команды и терминал'),onclick:()=>{try{if(O.setTab)O.setTab('term')}catch(e){}}},O.icon?O.icon('terminal'):null),
+        h('button',{title:O.tr('Settings','Настройки'),onclick:()=>O.openSettings&&O.openSettings()},O.icon?O.icon('sliders'):null));
       const box=h('div',{id:'pc-sessions'},search,newBtn,list,prof,tools);
       main.insertBefore(box,main.firstChild);
 
@@ -203,6 +222,20 @@
       const dayKey=t=>{const d=new Date(t),n=new Date(),a=new Date(n.getFullYear(),n.getMonth(),n.getDate()).getTime(),b=new Date(d.getFullYear(),d.getMonth(),d.getDate()).getTime(),diff=Math.round((a-b)/864e5);return diff<=0?0:diff===1?1:2};
       const DAYS=[O.tr?O.tr('TODAY','СЕГОДНЯ'):'СЕГОДНЯ',O.tr?O.tr('YESTERDAY','ВЧЕРА'):'ВЧЕРА',O.tr?O.tr('EARLIER','РАНЬШЕ'):'РАНЬШЕ'];
       let raf=0;
+      // переименование чата: правый клик по строке или карандаш при наведении
+      const renameChat=async x=>{
+        try{
+          const O2=window.OCM;
+          const cur=O2.sessionTitle?O2.sessionTitle(x):(x.title||'');
+          const v=await O2.ask(O2.tr('Rename chat','Переименовать чат'),O2.tr('Chat title','Название чата'),cur);
+          const t=(v==null?'':String(v)).trim();
+          if(!t||t===cur)return;
+          await O2.api('PATCH','/session/'+encodeURIComponent(x.id),{title:t});
+          if(Array.isArray(S.sessions)){const i=S.sessions.findIndex(s=>s.id===x.id);if(i>=0)S.sessions[i]=Object.assign({},S.sessions[i],{title:t})}
+          draw();
+          O2.toast&&O2.toast(O2.tr('Chat renamed','Чат переименован'),1200);
+        }catch(e){const O2=window.OCM;O2.toast&&O2.toast((e&&e.message)||O2.tr('Could not rename','Не удалось переименовать'),2500)}
+      };
       function draw(){
         raf=0;
         const f=(q.value||'').trim().toLowerCase();
@@ -214,11 +247,16 @@
           const g=dayKey((x.time&&x.time.updated)||Date.now());
           if(g!==last){last=g;list.append(h('div',{class:'pc-s-day'},DAYS[g]))}
           const cur=x.id===S.sid,busy=busyCheck(x.id),unread=unreadCheck(x.id);
-          const row=h('button',{class:'pc-sess'+(cur?' on':'')},
+          const open=()=>{try{if(O.setTab)O.setTab('chat');O.openSession&&O.openSession(x.id)}catch(e){}};
+          const row=h('div',{class:'pc-sess'+(cur?' on':''),role:'button',tabindex:'0',
+            onclick:open,
+            onkeydown:e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();open()}},
+            oncontextmenu:e=>{e.preventDefault();e.stopPropagation();renameChat(x)}},
             busy?h('span',{class:'spin sess-spin'}):null,
-            h('span',null,O.sessionTitle?O.sessionTitle(x):(x.title||'Чат')),
-            unread>0&&!busy?h('i',{class:'pc-dot'}):null);
-          row.onclick=()=>{try{if(O.setTab)O.setTab('chat');O.openSession&&O.openSession(x.id)}catch(e){}};
+            h('span',{class:'pc-s-t'},O.sessionTitle?O.sessionTitle(x):(x.title||O.tr('Chat','Чат'))),
+            unread>0&&!busy?h('i',{class:'pc-dot'}):null,
+            h('button',{class:'pc-s-ren',type:'button',title:O.tr('Rename chat','Переименовать чат'),'aria-label':O.tr('Rename chat','Переименовать чат'),
+              onclick:e=>{e.stopPropagation();renameChat(x)}},O.icon?O.icon('edit'):null));
           list.append(row);
         }
       }
@@ -278,13 +316,13 @@
           }
         }catch(e){}
         steps=steps.slice(0,5);
-        if(!steps.length){ box.append(h('div',{class:'pc-a-row',style:{color:'var(--mut)'}},'Пока тихо — Лири ждёт задачу')); return; }
+        if(!steps.length){ box.append(h('div',{class:'pc-a-row',style:{color:'var(--mut)'}},O.tr('Quiet — Liry is waiting for a task','Пока тихо — Лири ждёт задачу'))); return; }
         for(const s of steps){
           const ok=s.done&&!s.err;
           box.append(h('div',{class:'pc-a-row'},
             h('span',{class: ok?'pc-a-ok':'pc-a-run',style:{width:'16px',display:'inline-flex',justifyContent:'center'}}, ok?'✓':(s.err?'!':'•')),
             h('span',null,(s.name.charAt(0).toUpperCase()+s.name.slice(1))+(s.arg2?' '+String(s.arg2).replace(/\\/g,'/').split('/').slice(-2).join('/'):'')),
-            h('span',{class:'pc-a-t'}, ok?'готово':(s.running?'идёт':''))));
+            h('span',{class:'pc-a-t'}, ok?O.tr('done','готово'):(s.running?O.tr('running','идёт'):''))));
         }
       }
       const redraw=()=>{if(!raf)raf=requestAnimationFrame(draw)};

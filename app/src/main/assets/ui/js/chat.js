@@ -39,7 +39,15 @@ O.chatInit=root=>{
   dockEl=h('div',{id:'dock'});statusEl=h('div',{class:'status-line hide'});
   popEl=h('div',{id:'pop',class:'hide'});attsEl=h('div',{class:'atts hide'});
   nokeyEl=h('div',{class:'nokey hide'},h('span',{class:'grow'},O.tr('No models connected.','Модели не подключены.')),h('button',{class:'btn sm',onclick:()=>O.openConnect()},O.icon('key'),O.tr('Connect','Подключить')));
-  ta=h('textarea',{rows:1,placeholder:O.tr('Message Liry…','Сообщение Лири…'),oninput:onInput,onclick:onInput,onkeyup:e=>{if(e.key.length>1)onInput()}});
+  // Enter отправляет, Shift+Enter — перенос строки (как в десктопных мессенджерах);
+  // isComposing/keyCode 229 — чтобы Enter не отправлял сообщение во время IME-набора
+  ta=h('textarea',{rows:1,placeholder:O.tr('Message Liry…','Сообщение Лири…'),oninput:onInput,onclick:onInput,onkeyup:e=>{if(e.key.length>1)onInput()},
+    onkeydown:e=>{
+      if(e.key!=='Enter'||e.shiftKey||e.altKey)return;
+      if(e.isComposing||e.keyCode===229)return;
+      e.preventDefault();
+      if(typeof onSend==='function')onSend();
+    }});
   fileIn=h('input',{type:'file',multiple:true,class:'hide',accept:'image/*,application/pdf,text/*',onchange:onFiles});
   let plusMenu=null;
   const closePlus=()=>{if(plusMenu){plusMenu.remove();plusMenu=null;document.removeEventListener('pointerdown',plusOutside,true)}};
@@ -444,11 +452,21 @@ function metaUpdate(el,m){
         O.showQuotaAccountModal(em);
       }
       el.firstChild.append(h('div',{class:'errbox'},em));el.classList.remove('msg-empty')}
-    else if(i.error)meta.append(h('span',{class:'warn'},'прервано'))}
+    else if(i.error)meta.append(h('span',{class:'warn'},O.tr('interrupted','прервано')))}
   meta.append(h('span',{class:'grow'}),h('button',{class:'ibtn s',onclick:()=>msgActions(m)},O.icon('dots')))}
 // ---- серая строка статуса под ответом: что делает агент сейчас и что сделал ----
 const VIEW_TOOLS=/^(read|view|view_image|look_at|open)$/i;
-const DONE_LABEL={search:'Поиск завершён',terminal:'Команда выполнена',code:'Правки внесены',files:'Файлы просмотрены',helpers:'Помощники закончили',connector:'Сервис ответил',plan:'План обновлён',skill:'Навык загружен',question:'Вопрос задан',working:'Готово'};
+const DONE_LABEL={
+  search:O.tr('Search finished','Поиск завершён'),
+  terminal:O.tr('Command finished','Команда выполнена'),
+  code:O.tr('Edits applied','Правки внесены'),
+  files:O.tr('Files reviewed','Файлы просмотрены'),
+  helpers:O.tr('Helpers finished','Помощники закончили'),
+  connector:O.tr('Service replied','Сервис ответил'),
+  plan:O.tr('Plan updated','План обновлён'),
+  skill:O.tr('Skill loaded','Навык загружен'),
+  question:O.tr('Question asked','Вопрос задан'),
+  working:O.tr('Done','Готово')};
 const TEST_RE=/\b(pytest|jest|vitest|mocha|phpunit|unittest|(npm|yarn|pnpm|bun)\s+(run\s+)?test|go\s+test|cargo\s+test|gradlew?\s+\S*test|mvn\s+\S*test|rspec|tox)\b/i;
 // Один ответ агента приходит несколькими сообщениями (шаг за шагом) — это один «ход».
 // Строка статуса у хода одна, под последним сообщением.

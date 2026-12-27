@@ -107,6 +107,7 @@ struct App {
     vc: std::sync::atomic::AtomicBool,
     lm: Mutex<Option<Child>>,
     lm_gen: std::sync::atomic::AtomicU64,
+    asr: Mutex<AsrState>,
 }
 
 type WsMap = Mutex<HashMap<String, Sender<tungstenite::Message>>>;
@@ -566,7 +567,9 @@ fn rpc(app: &Arc<App>, name: &str, args: &[Value]) -> Value {
         "ttsStop" => { tts_stop(app); Value::Null }
         "ttsDelete" => { tts_stop(app); Value::Null }
         "ttsSpeak" => Value::Number(serde_json::Number::from(tts_speak(app, arg(args, 0), args.get(1).and_then(|v| v.as_f64()).unwrap_or(1.0)))),
-        "startVoiceInput" | "stopVoiceInput" | "cancelVoiceInput" => { app.emit("voice_error", json!({"message": "Голосовой ввод на Tauri пока не подключён"})); Value::Null }
+        "startVoiceInput" => { asr_start(app, &arg(args, 0)); Value::Bool(true) }
+        "stopVoiceInput" => { asr_stop(app); Value::Bool(true) }
+        "cancelVoiceInput" => { asr_cancel(app); Value::Bool(true) }
         "localModel" => {
             let id = arg(args, 0);
             let custom =RegexShim::parse(&id);
@@ -729,7 +732,7 @@ fn log_line(app: &App, msg: &str) {
 }
 
 fn net_http(app: Arc<App>, args: &[Value]) {
-    let id = arg(args,0); let method = arg(args,1); let path = arg(args,2).to_uppercase(); let body = arg(args,3);
+    let id = arg(args,0); let method = arg(args,1); let body = arg(args,3);
     let translated = translate_url(&app, &arg(args,2));
     let port = app.core.lock().unwrap_or_else(|e| e.into_inner()).port;
     let auth = app.core_auth();
@@ -1739,6 +1742,7 @@ fn handle_conn(app: Arc<App>, stream: std::net::TcpStream) -> std::io::Result<()
                             let _ = fh.write_all(line.as_bytes());
                         }
                     }
+                    "voice:pcm" => { asr_pcm(&app, v["payload"].as_str().unwrap_or("")); }
                     _ => {}
                 }
                 respond(stream, 200, "application/json", b"{}")
@@ -1784,6 +1788,312 @@ fn win_ctl(app: &Arc<App>, ch: &str) {
             _ => {}
         }
     }
+}
+
+// ======================== голосовой ввод (sherpa-onnx, офлайн, C API) ========================
+// Порт SpeechRecognizer из Electron-порта (asr.js/asr-worker.js), но без сборки нативных
+// крейтов: готовые DLL sherpa-onnx грузятся в рантайме через libloading, поэтому не нужен
+// libclang/сборка sherpa-rs. Модель — ru-vosk (zipformer int8) из resources/asr.
+// PCM 16 кГц моно приходит из рендерера (desktop.js) по каналу voice:pcm (base64).
+use std::ffi::c_void;
+
+const ASR_RATE: i32 = 16000;
+
+#[repr(C)]
+struct ShTransducer { encoder: *const std::os::raw::c_char, decoder: *const std::os::raw::c_char, joiner: *const std::os::raw::c_char }
+#[repr(C)]
+struct ShParaformer { encoder: *const std::os::raw::c_char, decoder: *const std::os::raw::c_char }
+#[repr(C)]
+struct ShOneModel { model: *const std::os::raw::c_char }
+#[repr(C)]
+struct ShOnlineModelConfig {
+    transducer: ShTransducer,
+    paraformer: ShParaformer,
+    zipformer2_ctc: ShOneModel,
+    tokens: *const std::os::raw::c_char,
+    num_threads: i32,
+    provider: *const std::os::raw::c_char,
+    debug: i32,
+    model_type: *const std::os::raw::c_char,
+    modeling_unit: *const std::os::raw::c_char,
+    bpe_vocab: *const std::os::raw::c_char,
+    tokens_buf: *const std::os::raw::c_char,
+    tokens_buf_size: i32,
+    nemo_ctc: ShOneModel,
+    t_one_ctc: ShOneModel,
+}
+#[repr(C)]
+struct ShFeatureConfig { sample_rate: i32, feature_dim: i32 }
+#[repr(C)]
+struct ShCtcFstDecoderConfig { graph: *const std::os::raw::c_char, max_active: i32 }
+#[repr(C)]
+struct ShHomophoneReplacerConfig { dict_dir: *const std::os::raw::c_char, lexicon: *const std::os::raw::c_char, rule_fsts: *const std::os::raw::c_char }
+#[repr(C)]
+struct ShOnlineRecognizerConfig {
+    feat_config: ShFeatureConfig,
+    model_config: ShOnlineModelConfig,
+    decoding_method: *const std::os::raw::c_char,
+    max_active_paths: i32,
+    enable_endpoint: i32,
+    rule1_min_trailing_silence: f32,
+    rule2_min_trailing_silence: f32,
+    rule3_min_utterance_length: f32,
+    hotwords_file: *const std::os::raw::c_char,
+    hotwords_score: f32,
+    ctc_fst_decoder_config: ShCtcFstDecoderConfig,
+    rule_fsts: *const std::os::raw::c_char,
+    rule_fars: *const std::os::raw::c_char,
+    blank_penalty: f32,
+    hotwords_buf: *const std::os::raw::c_char,
+    hotwords_buf_size: i32,
+    hr: ShHomophoneReplacerConfig,
+}
+#[repr(C)]
+struct ShOnlineResult {
+    text: *const std::os::raw::c_char,
+    tokens: *const std::os::raw::c_char,
+    tokens_arr: *const *const std::os::raw::c_char,
+    timestamps: *mut f32,
+    count: i32,
+    json: *const std::os::raw::c_char,
+}
+
+type FnCreate = unsafe extern "C" fn(*const ShOnlineRecognizerConfig) -> *mut c_void;
+type FnDestroy = unsafe extern "C" fn(*mut c_void);
+type FnCreateStream = unsafe extern "C" fn(*const c_void) -> *mut c_void;
+type FnStreamDestroy = unsafe extern "C" fn(*mut c_void);
+type FnAccept = unsafe extern "C" fn(*const c_void, i32, *const f32, i32);
+type FnReady = unsafe extern "C" fn(*const c_void, *const c_void) -> i32;
+type FnDecode = unsafe extern "C" fn(*const c_void, *const c_void);
+type FnResult = unsafe extern "C" fn(*const c_void, *const c_void) -> *mut ShOnlineResult;
+type FnDestroyResult = unsafe extern "C" fn(*mut ShOnlineResult);
+type FnEndpoint = unsafe extern "C" fn(*const c_void, *const c_void) -> i32;
+type FnReset = unsafe extern "C" fn(*const c_void, *const c_void);
+type FnInputFinished = unsafe extern "C" fn(*const c_void);
+
+struct SherpaApi {
+    _ort: libloading::Library, // свой onnxruntime 1.24: в System32 лежит старый (Windows ML 1.17)
+    _lib: libloading::Library,
+    create_recognizer: FnCreate,
+    destroy_recognizer: FnDestroy,
+    create_stream: FnCreateStream,
+    destroy_stream: FnStreamDestroy,
+    accept_waveform: FnAccept,
+    is_ready: FnReady,
+    decode: FnDecode,
+    get_result: FnResult,
+    destroy_result: FnDestroyResult,
+    is_endpoint: FnEndpoint,
+    reset: FnReset,
+    input_finished: FnInputFinished,
+}
+
+struct AsrState {
+    api: Option<SherpaApi>,
+    rec: *mut c_void,
+    stream: *mut c_void,
+    active: bool,
+    last_rms: Option<std::time::Instant>,
+}
+impl Default for AsrState {
+    fn default() -> Self { Self { api: None, rec: std::ptr::null_mut(), stream: std::ptr::null_mut(), active: false, last_rms: None } }
+}
+unsafe impl Send for AsrState {}
+
+fn asr_load_api() -> Result<SherpaApi, String> {
+    let dir = resources_dir().join("asr").join("sherpa");
+    // порядок важен: сначала свой onnxruntime по полному пути, потом C API sherpa
+    let ort = unsafe { libloading::Library::new(dir.join("onnxruntime.dll")) }
+        .map_err(|e| format!("Не найден onnxruntime.dll для распознавания речи: {}", e))?;
+    let lib = unsafe { libloading::Library::new(dir.join("sherpa-onnx-c-api.dll")) }
+        .map_err(|e| format!("Не найден sherpa-onnx-c-api.dll: {}", e))?;
+    unsafe {
+        macro_rules! sym {
+            ($n:literal, $t:ty) => {{
+                let s: libloading::Symbol<$t> = lib.get($n).map_err(|e| format!("{}: {}", stringify!($n), e))?;
+                *s
+            }};
+        }
+        Ok(SherpaApi {
+            create_recognizer: sym!(b"SherpaOnnxCreateOnlineRecognizer", FnCreate),
+            destroy_recognizer: sym!(b"SherpaOnnxDestroyOnlineRecognizer", FnDestroy),
+            create_stream: sym!(b"SherpaOnnxCreateOnlineStream", FnCreateStream),
+            destroy_stream: sym!(b"SherpaOnnxDestroyOnlineStream", FnStreamDestroy),
+            accept_waveform: sym!(b"SherpaOnnxOnlineStreamAcceptWaveform", FnAccept),
+            is_ready: sym!(b"SherpaOnnxIsOnlineStreamReady", FnReady),
+            decode: sym!(b"SherpaOnnxDecodeOnlineStream", FnDecode),
+            get_result: sym!(b"SherpaOnnxGetOnlineStreamResult", FnResult),
+            destroy_result: sym!(b"SherpaOnnxDestroyOnlineRecognizerResult", FnDestroyResult),
+            is_endpoint: sym!(b"SherpaOnnxOnlineStreamIsEndpoint", FnEndpoint),
+            reset: sym!(b"SherpaOnnxOnlineStreamReset", FnReset),
+            input_finished: sym!(b"SherpaOnnxOnlineStreamInputFinished", FnInputFinished),
+            _ort: ort,
+            _lib: lib,
+        })
+    }
+}
+
+fn asr_ensure_engine(st: &mut AsrState) -> Result<(), String> {
+    if st.api.is_none() { st.api = Some(asr_load_api()?); }
+    if st.rec.is_null() {
+        let dir = resources_dir().join("asr").join("ru-vosk");
+        let files: Vec<std::ffi::CString> = [
+            dir.join("encoder.int8.onnx"), dir.join("decoder.onnx"), dir.join("joiner.int8.onnx"), dir.join("tokens.txt"),
+        ].iter().map(|p| {
+            if !p.exists() { return Err(format!("Не найден файл модели распознавания: {}", p.display())); }
+            std::ffi::CString::new(p.to_string_lossy().as_bytes()).map_err(|_| "Путь модели содержит NUL".to_string())
+        }).collect::<Result<_, _>>()?;
+        let dec = std::ffi::CString::new("modified_beam_search").unwrap();
+        let cpu = std::ffi::CString::new("cpu").unwrap();
+        let empty = std::ffi::CString::new("").unwrap();
+        let cfg = ShOnlineRecognizerConfig {
+            feat_config: ShFeatureConfig { sample_rate: ASR_RATE, feature_dim: 80 },
+            model_config: ShOnlineModelConfig {
+                transducer: ShTransducer { encoder: files[0].as_ptr(), decoder: files[1].as_ptr(), joiner: files[2].as_ptr() },
+                paraformer: ShParaformer { encoder: empty.as_ptr(), decoder: empty.as_ptr() },
+                zipformer2_ctc: ShOneModel { model: empty.as_ptr() },
+                tokens: files[3].as_ptr(),
+                num_threads: 2,
+                provider: cpu.as_ptr(),
+                debug: 0,
+                model_type: empty.as_ptr(),
+                modeling_unit: empty.as_ptr(),
+                bpe_vocab: empty.as_ptr(),
+                tokens_buf: empty.as_ptr(),
+                tokens_buf_size: 0,
+                nemo_ctc: ShOneModel { model: empty.as_ptr() },
+                t_one_ctc: ShOneModel { model: empty.as_ptr() },
+            },
+            decoding_method: dec.as_ptr(),
+            max_active_paths: 4,
+            enable_endpoint: 1,
+            rule1_min_trailing_silence: 2.4,
+            rule2_min_trailing_silence: 0.6,
+            rule3_min_utterance_length: 20.0,
+            hotwords_file: empty.as_ptr(),
+            hotwords_score: 1.5,
+            ctc_fst_decoder_config: ShCtcFstDecoderConfig { graph: empty.as_ptr(), max_active: 0 },
+            rule_fsts: empty.as_ptr(),
+            rule_fars: empty.as_ptr(),
+            blank_penalty: 0.0,
+            hotwords_buf: empty.as_ptr(),
+            hotwords_buf_size: 0,
+            hr: ShHomophoneReplacerConfig { dict_dir: empty.as_ptr(), lexicon: empty.as_ptr(), rule_fsts: empty.as_ptr() },
+        };
+        let api = st.api.as_ref().unwrap();
+        let rec = unsafe { (api.create_recognizer)(&cfg) };
+        if rec.is_null() { return Err("Не удалось загрузить модель распознавания речи".into()); }
+        st.rec = rec;
+    }
+    if st.stream.is_null() {
+        let api = st.api.as_ref().unwrap();
+        let s = unsafe { (api.create_stream)(st.rec) };
+        if s.is_null() { return Err("Не удалось открыть поток распознавания".into()); }
+        st.stream = s;
+    }
+    Ok(())
+}
+
+fn asr_result_text(api: &SherpaApi, rec: *mut c_void, stream: *mut c_void) -> String {
+    unsafe {
+        let r = (api.get_result)(rec, stream);
+        if r.is_null() { return String::new(); }
+        let mut out = String::new();
+        if !(*r).text.is_null() {
+            out = std::ffi::CStr::from_ptr((*r).text).to_string_lossy().trim().to_string();
+        }
+        (api.destroy_result)(r);
+        out
+    }
+}
+
+fn asr_start(app: &Arc<App>, lang: &str) {
+    if lang.to_ascii_lowercase().starts_with("en") {
+        app.emit("voice_error", json!({"message": "Голосовой ввод: пока подключена только русская модель распознавания"}));
+        return;
+    }
+    let mut st = app.asr.lock().unwrap_or_else(|e| e.into_inner());
+    if let Err(e) = asr_ensure_engine(&mut st) {
+        drop(st);
+        app.emit("voice_error", json!({"message": e}));
+        return;
+    }
+    st.active = true;
+    drop(st);
+    app.emit("_ld", json!({"channel": "voice_capture_start", "payload": {"lang": "ru"}}));
+    app.emit("voice_state", json!({"state": "ready"}));
+}
+
+fn asr_pcm(app: &Arc<App>, b64data: &str) {
+    let mut st = app.asr.lock().unwrap_or_else(|e| e.into_inner());
+    if !st.active || st.stream.is_null() || st.rec.is_null() { return; }
+    if !st.api.is_some() { return; }
+    let bytes = match base64::engine::general_purpose::STANDARD.decode(b64data) { Ok(b) => b, Err(_) => return };
+    if bytes.len() < 2 { return; }
+    let mut samples: Vec<f32> = Vec::with_capacity(bytes.len() / 2);
+    let mut sumsq = 0f64;
+    for ch in bytes.chunks_exact(2) {
+        let v = i16::from_le_bytes([ch[0], ch[1]]);
+        sumsq += (v as f64) * (v as f64);
+        samples.push(v as f32 / 32768.0);
+    }
+    let n = samples.len();
+    let now = std::time::Instant::now();
+    let mut emit_rms: Option<f32> = None;
+    if st.last_rms.map(|t| now.duration_since(t).as_millis() >= 55).unwrap_or(true) {
+        st.last_rms = Some(now);
+        let rms = (sumsq / n as f64).sqrt() / 32768.0;
+        emit_rms = Some(((rms / 4.0) as f32).clamp(0.0, 1.0));
+    }
+    let (rec, stream) = (st.rec, st.stream);
+    let api = st.api.as_ref().unwrap();
+    unsafe {
+        (api.accept_waveform)(stream, ASR_RATE, samples.as_ptr(), n as i32);
+        while (api.is_ready)(rec, stream) != 0 { (api.decode)(rec, stream); }
+    }
+    let endpoint = unsafe { (api.is_endpoint)(rec, stream) != 0 };
+    let text = asr_result_text(api, rec, stream);
+    if endpoint { unsafe { (api.reset)(rec, stream); } }
+    drop(st);
+    if let Some(l) = emit_rms { app.emit("voice_rms", json!({"level": l})); }
+    if !text.is_empty() {
+        app.emit("voice_partial", json!({"text": text}));
+        if endpoint {
+            app.emit("voice", json!({"text": text, "final": true}));
+            app.emit("voice_state", json!({"state": "done"}));
+        }
+    }
+}
+
+fn asr_stop(app: &Arc<App>) {
+    let mut st = app.asr.lock().unwrap_or_else(|e| e.into_inner());
+    st.active = false;
+    let mut text = String::new();
+    if !st.stream.is_null() && !st.rec.is_null() {
+        if let Some(api) = st.api.as_ref() {
+            unsafe {
+                (api.input_finished)(st.stream);
+                while (api.is_ready)(st.rec, st.stream) != 0 { (api.decode)(st.rec, st.stream); }
+            }
+            text = asr_result_text(api, st.rec, st.stream);
+            unsafe { (api.reset)(st.rec, st.stream); }
+        }
+    }
+    drop(st);
+    app.emit("_ld", json!({"channel": "voice_capture_stop", "payload": {}}));
+    if !text.is_empty() { app.emit("voice", json!({"text": text, "final": true})); }
+    app.emit("voice_state", json!({"state": "done"}));
+}
+
+fn asr_cancel(app: &Arc<App>) {
+    let mut st = app.asr.lock().unwrap_or_else(|e| e.into_inner());
+    st.active = false;
+    if !st.stream.is_null() && !st.rec.is_null() {
+        if let Some(api) = st.api.as_ref() { unsafe { (api.reset)(st.rec, st.stream); } }
+    }
+    drop(st);
+    app.emit("_ld", json!({"channel": "voice_capture_stop", "payload": {}}));
+    app.emit("voice_state", json!({"state": "idle"}));
 }
 
 /// Статика UI, /_resp, /_preview (со storage-shim), /_media.
@@ -1847,6 +2157,7 @@ fn main() {
                 vc: std::sync::atomic::AtomicBool::new(false),
                 lm: Mutex::new(None),
                 lm_gen: std::sync::atomic::AtomicU64::new(0),
+                asr: Mutex::new(AsrState::default()),
             });
 
             // локальный UI-сервер (std): SSE стримится без ожидания EOF.
