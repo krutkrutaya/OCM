@@ -83,11 +83,14 @@ O.refreshFiles=async force=>{titleEl.textContent=O.basename(S.dir)||'/';
   await list('.');for(const p of exp)if(!cache.has(p)||force)await list(p);
   try{const st=await api('GET','/file/status');gst={};(st||[]).forEach(f=>gst[f.path]=f.status);S.gstatus=gst}catch{}
   draw()};
+const JUNK_DIRS=new Set(['.cache','.config','.local','.rustup','npm-cache','tmp','%SystemDrive%','AppData','Microsoft']);
+const skipJunk=(p,n)=>p==='.'&&n.type==='directory'&&JUNK_DIRS.has(n.name);
 function draw(){
   const fr=document.createDocumentFragment();
   if(filterQuery){
     const matches=[];
     const searchWalk=p=>{(cache.get(p)||[]).forEach(n=>{
+      if(skipJunk(p,n))return;
       if(n.name.toLowerCase().includes(filterQuery))matches.push(n);
       if(n.type==='directory')searchWalk(n.path);
     })};
@@ -117,6 +120,7 @@ function draw(){
     return;
   }
   const walk=(p,depth)=>{(cache.get(p)||[]).forEach(n=>{
+    if(skipJunk(p,n))return;
     const isDir=n.type==='directory',isOpen=isDir&&exp.has(n.path),st=gst[n.path];
     const isHtml=!isDir&&(n.name.endsWith('.html')||n.name.endsWith('.htm'));
     const row=h('div',{class:'tn file-row-modern'+(n.ignored?' ign':'')+(st==='modified'?' m':st==='added'?' a':''),style:{paddingLeft:(10+depth*14)+'px'}},

@@ -605,7 +605,12 @@ fn rpc(app: &Arc<App>, name: &str, args: &[Value]) -> Value {
         "ttsStop" => { tts_stop(app); Value::Null }
         "ttsDelete" => { tts_stop(app); Value::Null }
         "ttsSpeak" => Value::Number(serde_json::Number::from(tts_speak(app, arg(args, 0), args.get(1).and_then(|v| v.as_f64()).unwrap_or(1.0)))),
-        "startVoiceInput" => { asr_start(app, &arg(args, 0)); Value::Bool(true) }
+        "startVoiceInput" => {
+            // загрузка модели ASR (~1-2с) — в фоне, чтобы синхронный XHR моста не морозил UI
+            let a = app.clone(); let l = arg(args, 0);
+            thread::spawn(move || asr_start(&a, &l));
+            Value::Bool(true)
+        }
         "stopVoiceInput" => { asr_stop(app); Value::Bool(true) }
         "cancelVoiceInput" => { asr_cancel(app); Value::Bool(true) }
         "localModel" => {
