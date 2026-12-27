@@ -61,8 +61,12 @@
       'html[data-liry-pc][data-theme] #pane-news{grid-column:3;grid-row:1;min-width:0;min-height:0;display:none !important}',
       'html[data-liry-pc][data-theme][data-tab="news"] #pane-news{display:flex !important}',
       'html[data-liry-pc][data-theme][data-tab="news"] #pane-chat{display:none !important}',
-      'html[data-liry-pc][data-theme] #pane-side{grid-column:4;grid-row:1;display:flex !important;min-width:0;min-height:0;overflow:hidden;border-left:1px solid var(--line);padding-top:10px !important}',
+      'html[data-liry-pc][data-theme] #pane-side{grid-column:4;grid-row:1;display:flex !important;min-width:0;min-height:0;overflow:hidden;border-left:1px solid var(--line);padding-top:10px !important;padding-right:8px !important}',
       'html[data-liry-pc][data-theme][data-pc-side="0"] #pane-side{display:none !important}',
+      // правая панель не должна обрезать вкладки и командную строку
+      'html[data-liry-pc][data-theme] #pane-side :is(.tsub,.cmdline,#side-tabs){flex-wrap:wrap;gap:4px;min-width:0;max-width:100%}',
+      'html[data-liry-pc][data-theme] #pane-side :is(.tsub,#side-tabs) button{min-width:0;white-space:nowrap}',
+      'html[data-liry-pc][data-theme] #pane-side .cmdline input{min-width:0;flex:1 1 120px}',
 
       // чат по центру, читаемая колонка
       'html[data-liry-pc][data-theme] #msgs{max-width:900px;margin:0 auto;width:100%}',
@@ -258,33 +262,37 @@
     // вкладки рейки: файлы — это панель-иерархия, смена чата/ленты — как было
     const wrap=setInterval(()=>{
       const O=window.OCM;
+      // каждая сборка панели — под своим try: одна ошибка не должна глушить остальные
+      const safe=(name,fn)=>{try{return fn()}catch(e){try{if(window.LiryDesktop&&window.LiryDesktop.send)window.LiryDesktop.send('log',{kind:'pcbuild',detail:name+': '+(e&&e.stack||e)})}catch(_){}return false}};
       if(O&&O.setTab&&!O.setTab.__pc&&O.h){
-        const orig=O.setTab.bind(O);
-        const wrapped=t=>{
-          if(t==='files'){
-            if(root.dataset.pcFiles!=='1'){root.dataset.pcFiles='1';store.set('files',true)}
-            const b=O.$('#top .top-right-pill .pc-tgl');if(b)b.classList.add('on');
-            if(O.refreshFiles)O.refreshFiles(false);
-            orig('chat');root.dataset.tab='chat';
-            return;
-          }
-          if(t==='term'||t==='changes'){
-            if(root.dataset.pcSide!=='1'){root.dataset.pcSide='1';store.set('side',true)}
-            const bs=O.$('#top .top-right-pill .pc-tgl');if(bs)bs.classList.add('on');
-          }
-          orig(t);
-          root.dataset.tab=(t==='news')?'news':'chat';
-        };
-        wrapped.__pc=1;
-        O.setTab=wrapped;
+        safe('wrapSetTab',()=>{
+          const orig=O.setTab.bind(O);
+          const wrapped=t=>{
+            if(t==='files'){
+              if(root.dataset.pcFiles!=='1'){root.dataset.pcFiles='1';store.set('files',true)}
+              const b=O.$('#top .top-right-pill .pc-tgl');if(b)b.classList.add('on');
+              if(O.refreshFiles)O.refreshFiles(false);
+              orig('chat');root.dataset.tab='chat';
+              return;
+            }
+            if(t==='term'||t==='changes'){
+              if(root.dataset.pcSide!=='1'){root.dataset.pcSide='1';store.set('side',true)}
+              const bs=O.$('#top .top-right-pill .pc-tgl');if(bs)bs.classList.add('on');
+            }
+            orig(t);
+            root.dataset.tab=(t==='news')?'news':'chat';
+          };
+          wrapped.__pc=1;
+          O.setTab=wrapped;
+        });
       }
-      buildSidebar();
-      buildToggles();
-      buildActivity();
+      safe('sidebar',buildSidebar);
+      safe('toggles',buildToggles);
+      safe('activity',buildActivity);
       if(O&&O.setTab&&O.setTab.__pc&&O.$('#pc-sessions')&&O.$('#top .pc-tgl')&&O.$('#pc-activity'))clearInterval(wrap);
     },250);
     setTimeout(()=>clearInterval(wrap),60000);
-  }catch(e){console.error('pc layout',e)}
+  }catch(e){console.error('pc layout',e);try{if(window.LiryDesktop&&window.LiryDesktop.send)window.LiryDesktop.send('log',{kind:'pcsetup',detail:e&&e.stack||String(e)})}catch(_){}}
 
   // ---------------------------------------------------------------- звук
   let ctx=null;

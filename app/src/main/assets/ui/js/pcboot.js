@@ -45,4 +45,11 @@
     var list=subs[ch];
     if(list) for(var i=0;i<list.length;i++){ try{list[i](payload)}catch(e){} }
   }
+
+  // диагностика: ошибки рендерера — в файл журнала на стороне Rust
+  function report(kind,detail){
+    try{ postSync('/_rpc/log',JSON.stringify({kind:kind,detail:String(detail).slice(0,2000)})); }catch(e){}
+  }
+  window.addEventListener('error',function(e){ report('error',(e&&e.message)+' '+(e&&e.filename)+':'+(e&&e.lineno)+'\n'+(e&&e.error&&e.error.stack||'')) });
+  window.addEventListener('unhandledrejection',function(e){ report('rejection',(e&&e.reason&&(e.reason.stack||e.reason.message))||String(e&&e.reason)) });
 })();

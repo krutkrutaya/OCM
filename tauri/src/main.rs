@@ -565,8 +565,24 @@ fn rpc(app: &Arc<App>, name: &str, args: &[Value]) -> Value {
             thread::spawn(move || cache_media(&a2, id, src, fname));
             Value::Null
         }
-        "saveMediaImage" => Value::Null,
-        "shareImage" | "share" => Value::Null,
+        "saveMediaImage" => {
+            let src = arg(args, 0); let fname = arg(args, 1);
+            let a2 = app.clone();
+            thread::spawn(move || save_media_image(&a2, src, fname));
+            Value::Null
+        }
+        "shareImage" => {
+            let src = arg(args, 0); let fname = arg(args, 1);
+            let a2 = app.clone();
+            thread::spawn(move || share_media_image(&a2, src, fname));
+            Value::Null
+        }
+        "share" => {
+            let text = arg(args, 0);
+            let _ = quiet("powershell").args(["-NoProfile", "-Command", "Set-Clipboard -Value ([Console]::In.ReadToEnd())"])
+                .stdin(Stdio::piped()).spawn().and_then(|mut c| { if let Some(mut si) = c.stdin.take() { let _ = si.write_all(text.as_bytes()); } c.wait() });
+            Value::Null
+        },
         _ => Value::Null,
     }
 }
@@ -707,8 +723,8 @@ fn net_http(app: Arc<App>, args: &[Value]) {
                 if bytes.len() < 200_000 { json!({"id": id, "status": status, "ct": ct, "body": String::from_utf8_lossy(&bytes)}) }
                 else { let uid = app.uid(); let dir = app.cache_dir(&uid).join("resp"); let _ = fs::create_dir_all(&dir); let _ = fs::write(dir.join(&id), &bytes); json!({"id": id, "status": status, "ct": ct, "file": true}) }
             }
-            Err(ureq::Error::Status(code, r)) => { let ct = r.header("Content-Type").unwrap_or("").to_string(); let mut bytes: Vec<u8> = Vec::new(); let _ = r.into_reader().read_to_end(&mut bytes); json!({"id": id, "status": code, "ct": ct, "body": String::from_utf8_lossy(&bytes)}) }
-            Err(e) => json!({"id": id, "err": e.to_string()}),
+            Err(ureq::Error::Status(code, r)) => { let ct = r.header("Content-Type").unwrap_or("").to_string(); let mut bytes: Vec<u8> = Vec::new(); let _ = r.into_reader().read_to_end(&mut bytes); let body = String::from_utf8_lossy(&bytes).to_string(); if body.is_empty() { json!({"id": id, "status": code, "ct": ct, "body": format!("HTTP {}", code)}) } else { json!({"id": id, "status": code, "ct": ct, "body": body}) } }
+            Err(e) => json!({"id": id, "status": 0, "err": e.to_string()}),
         };
         app.emit("http", out);
     });
@@ -821,7 +837,158 @@ fn tts_status(app: &App, state: &str, engine: &str, voice: &str, msg: Option<&st
 }
 
 fn tts_prepare(app: &Arc<App>) {
-    tts_status(app, "ready", "system", "Системный голос", None);
+    // Светлана (Edge) не требует подготовки; офлайн-фолбэк — системный голос
+    tts_status(app, "ready", "edge", "Светлана", None);
+}
+
+/// Sec-MS-GEC: SHA-256 от "<FILETIME тики, округлённые до 5 мин><токен>", верхний регистр (порт EdgeTts.kt).
+fn edge_sec_ms_gec(now_sec: i64, skew_sec: i64) -> String {
+    let mut ticks = now_sec + skew_sec + 11644473600;
+    ticks -= ticks.rem_euclid(300);
+    ticks *= 10_000_000;
+    sha256_hex(format!("{}{}", ticks, "6A5AA1D4EAFF4E9FB37E23D68491D6F4").as_bytes()).to_uppercase()
+}
+
+fn edge_ssml(text: &str, speed: f64) -> String {
+    let rate = (((speed - 1.0) * 100.0).round() as i32).clamp(-50, 100);
+    let rate_str = format!("{}{}%", if rate >= 0 { "+" } else { "" }, rate);
+    let esc = text.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;").replace('\'', "&apos;");
+    format!("<speak version='1.0' xmlns='http://www.w3.org/2001/10/synthesis' xml:lang='ru-RU'><voice name='Microsoft Server Speech Text to Speech Voice (ru-RU, SvetlanaNeural)'><prosody pitch='+0Hz' rate='{}' volume='+0%'>{}</prosody></voice></speak>", rate_str, esc)
+}
+
+/// Edge read-aloud WebSocket → MP3. Блокирующий вызов в потоке TTS.
+fn edge_synthesize(text: &str, speed: f64, _timeout_ms: u64) -> Result<Vec<u8>, String> {
+    use tungstenite::client::IntoClientRequest;
+    use tungstenite::Message;
+    const CHROMIUM: &str = "143.0.3650.75";
+    let endpoints = [
+        ("api.msedgeservices.com", "/tts/cognitiveservices/websocket/v1", "Ocp-Apim-Subscription-Key"),
+        ("speech.platform.bing.com", "/consumer/speech/synthesize/readaloud/edge/v1", "TrustedClientToken"),
+    ];
+    let ssml = edge_ssml(text, speed);
+    let mut last = String::from("Microsoft не ответил");
+    for (host, path, key_param) in endpoints {
+        let conn_id: String = (0..16).map(|_| format!("{:02x}", rand::random::<u8>())).collect();
+        let muid: String = (0..16).map(|_| format!("{:02X}", rand::random::<u8>())).collect();
+        let now_sec = chrono::Utc::now().timestamp();
+        let url = format!("wss://{}{}?{}={}&ConnectionId={}&Sec-MS-GEC={}&Sec-MS-GEC-Version={}",
+            host, path, key_param, "6A5AA1D4EAFF4E9FB37E23D68491D6F4", conn_id,
+            edge_sec_ms_gec(now_sec, 0), url_encode(&format!("1-{}", CHROMIUM)));
+        let mut req = match url.into_client_request() { Ok(r) => r, Err(e) => { last = e.to_string(); continue; } };
+        {
+            use tungstenite::http::HeaderValue;
+            let major = CHROMIUM.split('.').next().unwrap_or("143");
+            let h = req.headers_mut();
+            let _ = h.insert("User-Agent", HeaderValue::from_str(&format!("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/{}.0.0.0 Safari/537.36 Edg/{}.0.0.0", major, major)).unwrap());
+            let _ = h.insert("Origin", HeaderValue::from_static("chrome-extension://jdiccldimpdaibmpdkjnbmckianbfold"));
+            let _ = h.insert("Pragma", HeaderValue::from_static("no-cache"));
+            let _ = h.insert("Cache-Control", HeaderValue::from_static("no-cache"));
+            let _ = h.insert("Accept-Language", HeaderValue::from_static("en-US,en;q=0.9"));
+            let _ = h.insert("Cookie", HeaderValue::from_str(&format!("muid={};", muid)).unwrap());
+        }
+        let (mut ws, resp) = match tungstenite::connect(req) {
+            Ok(x) => x,
+            Err(e) => { last = format!("сеть: {}", e); continue; }
+        };
+        if resp.status().as_u16() == 403 {
+            // расхождение часов: берём время сервера и повторяем один раз
+            if let Some(d) = resp.headers().get("date").and_then(|v| v.to_str().ok()) {
+                if let Ok(t) = chrono::DateTime::parse_from_rfc2822(d) {
+                    let skew = t.timestamp() - now_sec;
+                    if skew.abs() > 30 {
+                        let url2 = format!("wss://{}{}?{}={}&ConnectionId={}&Sec-MS-GEC={}&Sec-MS-GEC-Version={}",
+                            host, path, key_param, "6A5AA1D4EAFF4E9FB37E23D68491D6F4", conn_id,
+                            edge_sec_ms_gec(now_sec, skew), url_encode(&format!("1-{}", CHROMIUM)));
+                        if let Ok(mut r2) = url2.into_client_request() {
+                            {
+                                use tungstenite::http::HeaderValue;
+                                let major = CHROMIUM.split('.').next().unwrap_or("143");
+                                let h = r2.headers_mut();
+                                let _ = h.insert("User-Agent", HeaderValue::from_str(&format!("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/{}.0.0.0 Safari/537.36 Edg/{}.0.0.0", major, major)).unwrap());
+                                let _ = h.insert("Origin", HeaderValue::from_static("chrome-extension://jdiccldimpdaibmpdkjnbmckianbfold"));
+                                let _ = h.insert("Cookie", HeaderValue::from_str(&format!("muid={};", muid)).unwrap());
+                            }
+                            if let Ok((w2, _)) = tungstenite::connect(r2) { ws = w2; } else { continue; }
+                        } else { continue; }
+                    }
+                }
+            }
+        }
+        // сообщения отправлены; читаем кадры до turn.end (общий дедлайн — снаружи, через recv_timeout)
+        let ts = chrono::Utc::now().format("%a, %d %b %Y %H:%M:%S GMT").to_string();
+        let cfg_msg = format!("X-Timestamp:{}\r\nContent-Type:application/json; charset=utf-8\r\nPath:speech.config\r\n\r\n{{\"context\":{{\"synthesis\":{{\"audio\":{{\"metadataoptions\":{{\"sentenceBoundaryEnabled\":\"false\",\"wordBoundaryEnabled\":\"false\"}},\"outputFormat\":\"audio-24khz-48kbitrate-mono-mp3\"}}}}}}}}", ts);
+        if ws.send(Message::Text(cfg_msg.into())).is_err() { last = "Microsoft закрыл соединение".into(); continue; }
+        let ssml_msg = format!("X-RequestId:{}\r\nContent-Type:application/ssml+xml\r\nX-Timestamp:{}Z\r\nPath:ssml\r\n\r\n{}",
+            (0..16).map(|_| format!("{:02x}", rand::random::<u8>())).collect::<String>(), ts, ssml);
+        if ws.send(Message::Text(ssml_msg.into())).is_err() { last = "Microsoft закрыл соединение".into(); continue; }
+        let mut audio: Vec<u8> = Vec::new();
+        let mut done = false;
+        loop {
+            match ws.read() {
+                Ok(Message::Text(t)) => { if t.contains("Path:turn.end") { done = true; break; } }
+                Ok(Message::Binary(b)) => {
+                    if b.len() >= 2 {
+                        let hl = ((b[0] as usize) << 8) | b[1] as usize;
+                        if b.len() >= 2 + hl {
+                            let header = String::from_utf8_lossy(&b[2..2 + hl]);
+                            if header.contains("Path:audio") { audio.extend_from_slice(&b[2 + hl..]); }
+                        }
+                    }
+                }
+                Ok(Message::Close(_)) => break,
+                Ok(_) => {}
+                Err(e) => { if audio.is_empty() { last = format!("сеть: {}", e); } break; }
+            }
+        }
+        if !audio.is_empty() { return Ok(audio); }
+        if done { last = "Microsoft вернул пустое аудио (голос недоступен в Edge read-aloud)".into(); }
+        let _ = ws.close(None);
+    }
+    Err(last)
+}
+
+/// MP3 (24 kHz mono от Edge) → PCM16 LE через symphonia.
+fn decode_mp3(mp3: &[u8]) -> Result<(Vec<u8>, u32), String> {
+    use symphonia::core::audio::SampleBuffer;
+    use symphonia::core::codecs::DecoderOptions;
+    use symphonia::core::formats::FormatOptions;
+    use symphonia::core::io::MediaSourceStream;
+    use symphonia::core::meta::MetadataOptions;
+    use symphonia::core::probe::Hint;
+    let cursor = std::io::Cursor::new(mp3.to_vec());
+    let mss = MediaSourceStream::new(Box::new(cursor), Default::default());
+    let mut hint = Hint::new();
+    hint.with_extension("mp3");
+    let probed = symphonia::default::get_probe().format(&hint, mss, &FormatOptions::default(), &MetadataOptions::default()).map_err(|e| e.to_string())?;
+    let mut format = probed.format;
+    let track = format.tracks().iter().find(|t| t.codec_params.codec == symphonia::core::codecs::CODEC_TYPE_MP3).cloned()
+        .or_else(|| format.tracks().first().cloned()).ok_or("MP3 без аудиодорожки")?;
+    let mut decoder = symphonia::default::get_codecs().make(&track.codec_params, &DecoderOptions::default()).map_err(|e| e.to_string())?;
+    let mut out: Vec<i16> = Vec::new();
+    let mut rate = 24000u32;
+    let mut buf: Option<SampleBuffer<i16>> = None;
+    loop {
+        let packet = match format.next_packet() { Ok(p) => p, Err(_) => break };
+        let decoded = match decoder.decode(&packet) { Ok(d) => d, Err(_) => continue };
+        rate = decoded.spec().rate;
+        let chans = decoded.spec().channels.count();
+        let dur = decoded.capacity() as u64;
+        let b = buf.get_or_insert_with(|| SampleBuffer::<i16>::new(dur, *decoded.spec()));
+        if b.capacity() < dur as usize { *b = SampleBuffer::<i16>::new(dur, *decoded.spec()); }
+        b.copy_interleaved_ref(decoded);
+        let s = b.samples();
+        if chans <= 1 { out.extend_from_slice(s); }
+        else {
+            for fr in s.chunks(chans) {
+                let sum: i32 = fr.iter().map(|&v| v as i32).sum();
+                out.push((sum / chans as i32) as i16);
+            }
+        }
+    }
+    if out.is_empty() { return Err("декодер вернул пустой звук".into()); }
+    let mut bytes = Vec::with_capacity(out.len() * 2);
+    for v in out { bytes.extend_from_slice(&v.to_le_bytes()); }
+    Ok((bytes, rate))
 }
 
 fn tts_speak(app: &Arc<App>, text: String, speed: f64) -> i64 {
@@ -832,11 +999,32 @@ fn tts_speak(app: &Arc<App>, text: String, speed: f64) -> i64 {
         s.last_id += 1;
         (s.gen, s.last_id)
     };
-    tts_status(app, "ready", "system", "Системный голос", None);
-    app.emit("tts_state", json!({"state": "speaking"}));
-    app.emit("tts_chunk", json!({"id": id}));
+    let selected = { app.tts.lock().unwrap().selected.clone() };
+    let use_edge = selected != "system";
+    if use_edge { tts_status(app, "ready", "edge", "Светлана", None); } else { tts_status(app, "ready", "system", "Системный голос", None); }
     let app2 = app.clone();
     thread::spawn(move || {
+        if use_edge {
+            // Edge может зависнуть в сети: общий дедлайн 7 с через канал
+            let (tx, rx): (Sender<Result<Vec<u8>, String>>, Receiver<Result<Vec<u8>, String>>) = mpsc::channel();
+            let t2 = t.clone();
+            thread::spawn(move || { let _ = tx.send(edge_synthesize(&t2, speed, 0)); });
+            let edge = rx.recv_timeout(Duration::from_millis(7000)).unwrap_or_else(|_| Err("Microsoft не ответил за 7 с".into()));
+            match edge.and_then(|mp3| decode_mp3(&mp3)) {
+                Ok((pcm, rate)) => {
+                    if app2.tts.lock().unwrap().gen != gen { return; }
+                    app2.emit("tts_state", json!({"state": "speaking"}));
+                    app2.emit("tts_chunk", json!({"id": id}));
+                    app2.emit("_ld", json!({"channel": "tts_audio_play", "payload": {"gen": gen, "id": id, "rate": rate, "b64": b64(&pcm)}}));
+                    app2.emit("tts_level", json!({"level": 0.3}));
+                    return;
+                }
+                Err(e) => {
+                    // Светлана недоступна (нет сети?) — падаем в системный голос
+                    tts_status(&app2, "ready", "system", "Системный голос", Some(&format!("Светлана недоступна ({}), системный голос", e)));
+                }
+            }
+        }
         // WAV через System.Speech (SAPI) — как системный фолбэк в tts.js
         let wav_path = std::env::temp_dir().join(format!("liry-sapi-{}-{}.wav", now_ms(), id));
         let rate = (((speed - 1.0) * 4.0).round() as i32).clamp(-6, 8);
@@ -951,38 +1139,78 @@ fn check_updates(app: Arc<App>) {
     });
 }
 
+fn resolve_image(app: &Arc<App>, src: &str) -> Result<(Vec<u8>, String), String> {
+    let uid = app.uid();
+    let s = src.trim();
+    if let Some(rest) = s.strip_prefix("data:image/") {
+        let comma = rest.find(',').ok_or("Invalid data URL")?;
+        let meta = &rest[..comma];
+        let mime = meta.split(';').next().unwrap_or("image/png").to_string();
+        let data = base64::engine::general_purpose::STANDARD.decode(&rest[comma + 1..]).map_err(|e| e.to_string())?;
+        return Ok((data, mime));
+    }
+    if s.starts_with("http://") || s.starts_with("https://") {
+        let r = ureq::get(s).timeout(Duration::from_secs(30)).call().map_err(|e| e.to_string())?;
+        let ct = r.header("Content-Type").unwrap_or("image/png").split(';').next().unwrap_or("image/png").to_string();
+        let mut b: Vec<u8> = Vec::new();
+        r.into_reader().read_to_end(&mut b).map_err(|e| e.to_string())?;
+        return Ok((b, ct));
+    }
+    let f = app.resolve_any(&uid, s);
+    let b = fs::read(&f).map_err(|e| e.to_string())?;
+    let ext = f.extension().map(|x| x.to_string_lossy().to_lowercase()).unwrap_or_default();
+    let mime = match ext.as_str() { "jpg" | "jpeg" => "image/jpeg", "webp" => "image/webp", "gif" => "image/gif", "svg" => "image/svg+xml", _ => "image/png" }.to_string();
+    Ok((b, mime))
+}
+
+fn clean_image_name(raw: &str, mime: &str, fallback_prefix: &str) -> String {
+    let safe: String = raw.chars().map(|c| if c.is_ascii_alphanumeric() || c == '.' || c == '_' || c == '-' { c } else { '_' }).collect();
+    let ext = match mime { "image/jpeg" => "jpg", "image/webp" => "webp", "image/gif" => "gif", "image/svg+xml" => "svg", _ => "png" };
+    let base = if safe.is_empty() { format!("{}_{}", fallback_prefix, now_ms()) } else { safe };
+    let lower = base.to_lowercase();
+    if [".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp", ".svg"].iter().any(|e| lower.ends_with(e)) { base } else { format!("{}.{}", base, ext) }
+}
+
+fn downloads_dir() -> PathBuf { dirs_home().join("Downloads").join("Liry Code") }
+
+fn save_media_image(app: &Arc<App>, src: String, filename: String) {
+    let out = (|| -> Result<String, String> {
+        let (bytes, mime) = resolve_image(app, &src)?;
+        let dir = downloads_dir();
+        fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+        let name = clean_image_name(&filename, &mime, "opencode");
+        fs::write(dir.join(&name), &bytes).map_err(|e| e.to_string())?;
+        Ok(name)
+    })();
+    match out {
+        Ok(name) => app.emit("media_saved", json!({"ok": true, "name": name})),
+        Err(e) => app.emit("media_saved", json!({"ok": false, "error": e})),
+    }
+}
+
+fn share_media_image(app: &Arc<App>, src: String, filename: String) {
+    let out = (|| -> Result<PathBuf, String> {
+        let (bytes, mime) = resolve_image(app, &src)?;
+        let dir = downloads_dir();
+        fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+        let name = clean_image_name(&filename, &mime, "opencode_share");
+        let path = dir.join(&name);
+        fs::write(&path, &bytes).map_err(|e| e.to_string())?;
+        Ok(path)
+    })();
+    match out {
+        Ok(path) => { let _ = quiet("explorer.exe").args(["/select,", &path.to_string_lossy()]).spawn(); }
+        Err(e) => app.emit("media_saved", json!({"ok": false, "error": e})),
+    }
+}
+
 fn cache_media(app: &Arc<App>, id: String, src: String, filename: String) {
     let uid = app.uid();
-    let res = (|| -> Result<(Vec<u8>, String), String> {
-        let s = src.trim();
-        if let Some(rest) = s.strip_prefix("data:image/") {
-            let comma = rest.find(',').ok_or("Invalid data URL")?;
-            let meta = &rest[..comma];
-            let mime = meta.split(';').next().unwrap_or("image/png").to_string();
-            let data = base64::engine::general_purpose::STANDARD.decode(&rest[comma + 1..]).map_err(|e| e.to_string())?;
-            return Ok((data, mime));
-        }
-        if s.starts_with("http://") || s.starts_with("https://") {
-            let r = ureq::get(s).timeout(Duration::from_secs(30)).call().map_err(|e| e.to_string())?;
-            let ct = r.header("Content-Type").unwrap_or("image/png").split(';').next().unwrap_or("image/png").to_string();
-            let mut b: Vec<u8> = Vec::new();
-            r.into_reader().read_to_end(&mut b).map_err(|e| e.to_string())?;
-            return Ok((b, ct));
-        }
-        let f = app.resolve_any(&uid, s);
-        let b = fs::read(&f).map_err(|e| e.to_string())?;
-        let ext = f.extension().map(|x| x.to_string_lossy().to_lowercase()).unwrap_or_default();
-        let mime = match ext.as_str() { "jpg" | "jpeg" => "image/jpeg", "webp" => "image/webp", "gif" => "image/gif", "svg" => "image/svg+xml", _ => "image/png" }.to_string();
-        Ok((b, mime))
-    })();
-    let ev = match res {
+    let ev = match resolve_image(app, &src) {
         Ok((bytes, mime)) => {
             let dir = app.files_dir(&uid).join("media");
             let _ = fs::create_dir_all(&dir);
-            let safe: String = filename.chars().map(|c| if c.is_ascii_alphanumeric() || c == '.' || c == '_' || c == '-' { c } else { '_' }).collect();
-            let ext = match mime.as_str() { "image/jpeg" => "jpg", "image/webp" => "webp", "image/gif" => "gif", "image/svg+xml" => "svg", _ => "png" };
-            let base = if safe.is_empty() { format!("image_{}", now_ms()) } else { safe };
-            let name = if base.contains('.') { base } else { format!("{}.{}", base, ext) };
+            let name = clean_image_name(&filename, &mime, "image");
             let out = dir.join(&name);
             match fs::write(&out, &bytes) {
                 Ok(_) => json!({"id": id, "ok": true, "path": out.to_string_lossy(), "name": name, "url": format!("/_media/?path={}", url_encode(&out.to_string_lossy()))}),
@@ -1442,6 +1670,16 @@ fn handle_conn(app: Arc<App>, stream: std::net::TcpStream) -> std::io::Result<()
                     json!({"v": res}).to_string()
                 };
                 respond(stream, 200, "application/json", out.as_bytes())
+            }
+            "/_rpc/log" => {
+                // журнал рендерера (ошибки JS) → startup.log рядом с prefs.json
+                let f = app.data_dir.join("startup.log");
+                let line = format!("{} renderer: {}\n", chrono::Utc::now().format("%Y-%m-%dT%H:%M:%SZ"), body.replace(['\r', '\n'], " "));
+                use std::io::Write as _;
+                if let Ok(mut fh) = fs::OpenOptions::new().create(true).append(true).open(&f) {
+                    let _ = fh.write_all(line.as_bytes());
+                }
+                respond(stream, 200, "application/json", b"{}")
             }
             "/_rpc/ld" => {
                 let v: Value = serde_json::from_str(&body).unwrap_or(json!({}));
