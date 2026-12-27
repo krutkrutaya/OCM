@@ -7,7 +7,7 @@ const sendAgent=()=>O.voiceChatActive&&S.agent==='build'&&!onDevice()&&S.agents.
 const selfCheck=()=>!O.voiceChatActive&&O.store.get('selfCheck',true)&&S.agent==='build'?'Self-check is on: after finishing a task that changed files, test the result yourself, fix the bugs you find, then make one round of improvements within the scope of the request before answering.':'';
 // ---- fast / persistent режимы (переключатели в поповере reasoning) ----
 const PERSIST_SYS='PERSISTENT MODE: you are a long-running autonomous engineer. Never consider the work finished. After every change, inspect the project for remaining bugs, TODOs, missing tests, edge cases and improvements, fix them and continue. Do not stop after the first result and do not ask the user what to do next - keep improving the project autonomously and just briefly report what you did.';
-const PERSIST_CONTINUE='[persistent] Продолжай работу над проектом: проверь текущее состояние, найди следующую проблему или улучшение, сделай его и кратко отчитайся. Не задавай вопросов и не останавливайся.';
+const PERSIST_CONTINUE='[persistent] Keep working autonomously on this project without stopping. Inspect the codebase right now: find bugs, failing or missing tests, TODOs, weak architecture, poor module hierarchy and structure, duplicated or dead code, UX problems. Fix and improve the most valuable thing first, then keep going step by step. Refactor for clarity, add tests where they are missing, keep the project structure clean, update docs if needed. Do not ask me questions and do not stop - just do the work and briefly report what you changed.';
 function applyModes(){
 const persist=!!O.store.get('pcPersist',false);
   document.documentElement.dataset.pcPersist=persist?'1':'0';
@@ -94,6 +94,7 @@ O.chatInit=root=>{
   comp=h('div',{id:'composer'},popEl,h('div',{class:'cbox'},nokeyEl,attsEl,ta,cbarRow),fileIn);
   const wrap=h('div',{class:'chat-msgs-wrap',style:{position:'relative',flex:1,minHeight:0,display:'flex',flexDirection:'column'}},msgsEl,jumpEl);
   root.append(wrap,revEl,todoEl,statusEl,dockEl,comp);
+  O.markUserStop=()=>{if(S.sid)O.store.set('persistStop.'+S.sid,Date.now())};
   // ---- TPS при наведении на сообщение: появляется справа от времени, как обычный текст ----
   let tpsEl=null,tpsMsg=null;
   const hideTps=()=>{if(tpsEl){tpsEl.remove();tpsEl=null}tpsMsg=null};
@@ -114,12 +115,13 @@ O.chatInit=root=>{
     tpsMsg={tps:tok/dur,dur,tok};
     const meta=el.lastChild;
     if(!meta||!meta.classList||!meta.classList.contains('m-meta'))return;
-    tpsEl=h('span',{class:'m-tps'},(tok/dur).toFixed(1)+' tok/s · '+dur.toFixed(1)+' '+O.tr('s','с')+' · '+O.fmtK(tok)+' '+O.tr('tok','ток.'));
+    tpsEl=h('span',{class:'m-tps',dataset:{mid:id}},(tok/dur).toFixed(1)+' tok/s · '+dur.toFixed(1)+' '+O.tr('s','с')+' · '+O.fmtK(tok)+' '+O.tr('tok','ток.'));
     const dots=meta.querySelector('button');
     if(dots)meta.insertBefore(tpsEl,dots);else meta.append(tpsEl);
     requestAnimationFrame(()=>{if(tpsEl)tpsEl.classList.add('on')});
   });
   msgsEl.addEventListener('mouseleave',()=>hideTps());
+  setInterval(()=>{if(tpsEl&&!document.body.contains(tpsEl)&&tpsEl.dataset&&tpsEl.dataset.mid){const el=document.querySelector('#msgs .msg[data-id="'+tpsEl.dataset.mid+'"]');if(el&&el.querySelector('.m-tps'))return;const meta=el&&el.lastChild;if(el&&meta&&meta.classList&&meta.classList.contains('m-meta')){const dots=meta.querySelector('button');if(dots)meta.insertBefore(tpsEl,dots);else meta.append(tpsEl)}}else if(tpsEl&&!document.querySelector('#msgs .msg[data-id="'+((tpsEl.dataset&&tpsEl.dataset.mid)||'')+'"]')){tpsEl=null}},900);
   // ---- ползунок reasoning effort (в стиле Codex): перетаскивание/клик по шкале, реально меняет variant ----
   const effortOut=e=>{if(effortPop&&!effortPop.contains(e.target)&&!effortBtn.contains(e.target))closeEffortPop()};
   function closeEffortPop(){if(effortPop){const p=effortPop;effortPop=null;p.classList.remove('on');setTimeout(()=>{try{p.remove()}catch(_){}},180);document.removeEventListener('pointerdown',effortOut,true);effortBtn.classList.remove('on')}}
@@ -188,9 +190,10 @@ O.chatInit=root=>{
     persistTimer=setTimeout(()=>{
       persistTimer=null;
       if(!O.store.get('pcPersist',false)||!S.sid||!S.up||pending)return;
+      if(S.sid&&O.store.get('persistStop.'+S.sid,false))return;
       const st=S.status[S.sid];if(st&&st.type&&st.type!=='idle')return;
       const draft=ta.value;ta.value=PERSIST_CONTINUE;try{onSend({auto:true});}catch(e){}ta.value=draft;onInput();
-    },15000);
+    },10000);
   };
   bus.on('status',sid=>{
     if(sid!==S.sid)return;
@@ -247,7 +250,7 @@ O.chatInit=root=>{
     if(wdNudges>=2){
       stuckEl=h('div',{class:'stuck-banner'},h('div',{class:'stuck-ic'},O.icon('alert')),
         h('div',{class:'grow'},h('b',null,O.tr('The agent is still silent','Агент по-прежнему молчит')),h('span',{class:'mut s'},O.tr('It was already nudged twice.','Его уже дважды дёргали.'))),
-        h('button',{class:'btn sm dng',onclick:async()=>{try{await api('POST','/session/'+sid+'/abort',{})}catch(e){O.toast(e.message)}lastAct=Date.now();clearStuck()}},O.tr('Interrupt','Прервать')));
+        h('button',{class:'btn sm dng',onclick:async()=>{O.markUserStop();try{await api('POST','/session/'+sid+'/abort',{})}catch(e){O.toast(e.message)}lastAct=Date.now();clearStuck()}},O.tr('Interrupt','Прервать')));
       comp.insertBefore(stuckEl,comp.firstChild);return}
     wdNudges++;
     stuckEl=h('div',{class:'stuck-banner'},h('div',{class:'stuck-ic'},O.icon('alert')),
@@ -862,8 +865,8 @@ function renderStatus(){const s=S.status[S.sid];
   statusEl.append(h('div',{class:'retry-card'},
     h('div',{class:'rc-head'},h('span',{class:'rc-ic'},O.icon('alert')),h('div',{class:'rc-t'},h('b',null,why.title),h('span',null,why.detail))),
     h('div',{class:'rc-foot'},h('span',{class:'rc-n'},h('span',{class:'spin'}),O.tr('Retry ','Повтор ')+s.attempt),
-      h('button',{class:'btn sm',onclick:async()=>{try{await api('POST','/session/'+sid+'/abort',{})}catch(e){O.toast(e.message)}}},O.tr('Stop','Остановить')),
-      h('button',{class:'btn sm pri',onclick:async()=>{try{await api('POST','/session/'+sid+'/abort',{})}catch(e){}O.openModels()}},O.tr('Another model','Другая модель')))))}
+      h('button',{class:'btn sm',onclick:async()=>{O.markUserStop();try{await api('POST','/session/'+sid+'/abort',{})}catch(e){O.toast(e.message)}}},O.tr('Stop','Остановить')),
+      h('button',{class:'btn sm pri',onclick:async()=>{O.markUserStop();try{await api('POST','/session/'+sid+'/abort',{})}catch(e){}O.openModels()}},O.tr('Another model','Другая модель')))))}
 const askCache=new Map();
 function renderDock(){dockEl.textContent='';
   const curPerms=S.perms.filter(p=>p.sessionID===S.sid);
@@ -1387,6 +1390,7 @@ let pending=null,pendingEl=null;
 function hidePending(){if(pendingEl){pendingEl.remove();pendingEl=null}}
 function showPending(){hidePending();pendingEl=h('div',{class:'status-line pending-line'},typingBubble());msgsEl.append(pendingEl);scrollEnd(true)}
 async function onSend(opts){
+  if(S.sid&&!O.voiceChatActive)O.store.set('persistStop.'+S.sid,false);
   const voice=Boolean(opts&&opts.voice);
   if(pending)return false;
   if(!busy()&&!ta.value.trim()&&!atts.length&&!pathAtts.length){
@@ -1401,7 +1405,7 @@ async function onSend(opts){
   }
   if(sendBtn){sendBtn.classList.remove('pulse-send');void sendBtn.offsetWidth;sendBtn.classList.add('pulse-send')}
   if(O.playSfx&&!voice)O.playSfx('send');
-  if(busy()&&!ta.value.trim()&&!atts.length&&!pathAtts.length){try{await api('POST','/session/'+S.sid+'/abort',{})}catch(e){O.toast(e.message)}return false}
+  if(busy()&&!ta.value.trim()&&!atts.length&&!pathAtts.length){O.markUserStop();try{await api('POST','/session/'+S.sid+'/abort',{})}catch(e){O.toast(e.message)}return false}
   const text=ta.value.trim();if(!text&&!atts.length&&!pathAtts.length)return false;
   const cm=voice?null:/^\/(\S+)(?:\s+([\s\S]*))?$/.exec(text);
   if(cm){const b=BUILTINS.find(x=>x.n===cm[1]);if(b){clear();b.run(cm[2]);return}

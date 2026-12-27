@@ -236,9 +236,10 @@ function makeThinkFx() {
 }
 
 // Тап по Лире: окно «Что делает Лири» вытекает сверху из пилюли, как капля жидкого стекла.
-var PAST = { search: 'Искала в сети', terminal: 'Запустила команду', code: 'Правила код', files: 'Смотрела файлы',
-  connector: 'Работала с сервисом', helpers: 'Ждала помощников', plan: 'Составила план', skill: 'Взяла навык',
-  question: 'Задала вопрос', working: 'Работала', thinking: 'Думала' };
+// PAST: подписи завершённых шагов — двуязычные (en/ru), рендер через O.tr.
+var PAST = { search: { en: 'Searched the web', ru: 'Искала в сети' }, terminal: { en: 'Ran a command', ru: 'Запустила команду' }, code: { en: 'Edited code', ru: 'Правила код' }, files: { en: 'Viewed files', ru: 'Смотрела файлы' },
+  connector: { en: 'Worked with a service', ru: 'Работала с сервисом' }, helpers: { en: 'Waited for helpers', ru: 'Ждала помощников' }, plan: { en: 'Made a plan', ru: 'Составила план' }, skill: { en: 'Loaded a skill', ru: 'Взяла навык' },
+  question: { en: 'Asked you', ru: 'Задала вопрос' }, working: { en: 'Worked', ru: 'Работала' }, thinking: { en: 'Thought', ru: 'Думала' } };
 var detailsEl = null;
 function stepSvg(kind) {
   return kind === 'done'
@@ -278,7 +279,7 @@ function detailSteps(sid, busy) {
   var past = ACTLOG.filter(function (x) { return x.sid === sid && PAST[x.state]; }).slice(0, 30).reverse();
   past.forEach(function (x, idx) {
     var isNow = busy && idx === past.length - 1;
-    steps.push({ kind: isNow ? 'now' : 'done', title: isNow ? x.label : PAST[x.state], sub: x.sub || '' });
+    steps.push({ kind: isNow ? 'now' : 'done', title: isNow ? (x.labelEn && O.tr ? O.tr(x.labelEn, x.label) : x.label) : (PAST[x.state] && O.tr ? O.tr(PAST[x.state].en, PAST[x.state].ru) : ''), sub: x.sub || '' });
   });
   todos.filter(function (t) { return t.status !== 'completed' && t.status !== 'cancelled'; }).slice(0, 4).forEach(function (t, k) {
     if (busy && k === 0 && !steps.some(function (x) { return x.kind === 'now'; })) steps.push({ kind: 'now', title: t.content || t.title || '', sub: '' });
@@ -682,7 +683,7 @@ function behaviourOverride(picked, d, voice, now) {
     }
   }
   if (!behav) return picked;
-  var label = sleeping ? 'Спит' : picked.label;
+  var label = sleeping ? (O.tr ? O.tr('Sleeping', 'Спит') : 'Спит') : (O.tr ? O.tr(picked.labelEn, picked.label) : picked.label);
   return { state: picked.state, label: sleeping ? 'Спит' : picked.label, labelEn: sleeping ? 'Sleeping' : picked.labelEn, icon: picked.icon,
     media: { kind: 'video', name: behav.name, loop: behav.loop, nonce: behav.nonce } };
 }

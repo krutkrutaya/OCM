@@ -235,6 +235,15 @@
       'html[data-liry-pc][data-theme] #tree .tn:hover,html[data-liry-pc][data-theme] #tree .modern-tree .li:hover{background:var(--bg3);transform:translateX(1px)}',
       'html[data-liry-pc][data-theme] #pane-side .side-pane.show{animation:pcFade .2s ease both}',
       'html[data-liry-pc][data-theme] #side-tabs button{transition:color .16s,box-shadow .2s var(--pc-ease)}',
+      // кнопка раскладки в шапке
+      'html[data-liry-pc][data-theme] .pc-kbd{height:28px;padding:0 9px;margin-right:2px;display:grid;place-items:center;border:0;border-radius:9px;background:transparent;color:var(--mut);font:700 10.5px var(--lc-font,inherit);letter-spacing:.05em;cursor:pointer;transition:background .15s,color .15s,transform .15s var(--pc-ease)}',
+      'html[data-liry-pc][data-theme] .pc-kbd:hover{background:var(--bg3);color:var(--fg)}',
+      'html[data-liry-pc][data-theme] .pc-kbd:active{transform:scale(.94)}',
+      // «Лири печатает» — точки в чате скрыты: статус показывает сфера Лири
+      'html[data-liry-pc][data-theme] .status-line.pending-line{display:none !important}',
+      // отступы вкладок Context/MCP
+      'html[data-liry-pc][data-theme] :is(#sp-context,#sp-mcp){padding:0 12px 14px !important}',
+      'html[data-liry-pc][data-theme] .cx-cards{grid-template-columns:repeat(auto-fill,minmax(112px,1fr))}',
       'html[data-liry-pc][data-theme] :is(#sp-context,#sp-mcp){padding:0 12px 14px !important}',
       // общие анимации: пружинистое нажатие и подъём при наведении для всех кнопок интерфейса
       'html[data-liry-pc][data-theme] button{transition:transform .2s var(--pc-spring),background-color .18s,color .18s,border-color .18s,opacity .18s}',
@@ -722,8 +731,13 @@
         const u=O.contextUsage?O.contextUsage(S.sid):null;
         const lim=(u&&u.lim)||0;
         const pct=lim?Math.min(100,Math.round(used*100/lim)):((u&&u.pct)||0);
+        if(!used&&O.calcSessionTokens){const tk=O.calcSessionTokens(S.sid)||{};if(tk.total){used=tk.total;if(!lim&&tk.lim)lim=tk.lim;if(tk.pct!=null)pct=tk.pct}}
         const hit=(cr+cw)>0?Math.round(cr*100/((lt.input||0)+cr+cw)):0;
         const total=Object.values(cats).reduce((a,b)=>a+b,0)||1;
+        // без рефреша, если данные не изменились — иначе вкладка мигает
+        const sig=pct+'|'+hit+'|'+fmtTok(used)+'|'+Object.values(cats).map(v=>Math.round(v)).join(',');
+        if(host._lastSig===sig){const bf=host.querySelector('.cx-bar i');if(bf)bf.style.width=pct+'%';return}
+        host._lastSig=sig;
         host.textContent='';
         const head=h('div',{class:'cx-head'},
           h('div',{class:'cx-big'},h('b',null,pct+'%'),h('span',null,' · '+fmtTok(used)+' / '+(lim?fmtTok(lim):'—'))),

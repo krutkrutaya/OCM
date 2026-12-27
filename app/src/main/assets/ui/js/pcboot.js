@@ -40,6 +40,22 @@
     };
   }catch(e){}
 
+  // раскладка: Ctrl+Shift (когда Windows-комбинация глотается WebView2) → эмулируем Alt+Shift
+  try{
+    var csDown=0,csOther=false;
+    document.addEventListener('keydown',function(e){
+      if(e.ctrlKey&&(e.key==='Shift'||e.code==='ShiftLeft'||e.code==='ShiftRight')){
+        if(!csDown){csDown=Date.now();csOther=false}
+      }else if(e.ctrlKey&&csDown){csOther=true}
+    },true);
+    document.addEventListener('keyup',function(e){
+      if((e.key==='Shift'||e.code==='ShiftLeft'||e.code==='ShiftRight')&&csDown&&!csOther&&Date.now()-csDown<600){
+        try{ var x=new XMLHttpRequest(); x.open('POST','/_rpc/ld',false); x.setRequestHeader('Content-Type','application/json'); x.send(JSON.stringify({channel:'win:kbd',payload:{}})); }catch(_){}
+      }
+      if(e.key==='Shift'||e.code==='ShiftLeft'||e.code==='ShiftRight'){csDown=0;csOther=false}
+    },true);
+  }catch(e){}
+
   // LiryDesktop-канал (звук/микрофон/окно)
   var subs={};
   window.LiryDesktop={

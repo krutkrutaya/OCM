@@ -334,7 +334,22 @@ O.openAgents=()=>{const ags=O.primaryAgents().filter(a=>a.name!=='liry-local'&&a
       h('span',{class:'model-row-title'},a.name.charAt(0).toUpperCase()+a.name.slice(1)),
       h('span',{class:'model-row-sub'},a.description||'')),
     a.name===S.agent?O.icon('check','model-check'):null)));
-  const s=O.sheet(O.tr('Agents & Modes','Режимы и агенты'),h('div',null,card,
+  const addBtn=h('button',{class:'model-row',onclick:()=>{
+    try{
+      const r=window.OC&&OC.pickFile?OC.pickFile():{ok:false};
+      if(r&&r.ok){
+        if(window.OC&&OC.restartServer){OC.restartServer()}
+        O.loadMeta().then(()=>{});
+        s.close();
+        O.toast(O.tr('Agent added: ','Агент добавлен: ')+r.name,2400);
+        setTimeout(()=>O.openAgents(),400);
+      }
+    }catch(e){O.toast(e.message||String(e))}
+  }},
+    h('div',{class:'model-row-left'},
+      h('span',{class:'model-row-title',style:{display:'flex',alignItems:'center',gap:'7px'}},O.icon('plus'),O.tr('Add agent','Добавить агента')),
+      h('span',{class:'model-row-sub'},'..or in Settings → Agents & Rules')));
+  const s=O.sheet(O.tr('Agents & Modes','Режимы и агенты'),h('div',null,card,addBtn,
     h('div',{class:'model-disclaimer'},O.tr('Add custom agents and rules in Settings → Agents & Rules.','Своих агентов и правила можно настроить в Настройки → Агенты и правила.'))),{hud:true})};
 
 // ---- connect providers (/connect) ----

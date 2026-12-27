@@ -593,7 +593,25 @@ fn rpc(app: &Arc<App>, name: &str, args: &[Value]) -> Value {
             let rel = prepare_preview(app, &uid, &p);
             Value::String(format!("/_preview/{}", rel))
         }
-        "pickFile" | "pickPath" => Value::Null,
+        "pickFile" => {
+            // выбор .md для нового агента: диалог WinForms (мост синхронный — ждём выбора),
+            // файл копируется в state/config/opencode/agent/<имя>.md → имя файла = имя агента
+            let out = quiet("powershell").args(["-NoProfile", "-Command",
+                "Add-Type -AssemblyName System.Windows.Forms; $d=New-Object System.Windows.Forms.OpenFileDialog; $d.Filter='Markdown (*.md)|*.md|All files (*.*)|*.*'; $d.Title='Choose agent (.md)'; if($d.ShowDialog() -eq 'OK'){ $d.FileName } else { '' }"])
+                .stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).output();
+            let path = out.map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string()).unwrap_or_default();
+            if path.is_empty() { return json!({"ok": false}); }
+            let uid = app.uid();
+            let dir = app.resolve_any(&uid, "/root/.config/opencode/agent");
+            let _ = fs::create_dir_all(&dir);
+            let name = std::path::Path::new(&path).file_stem().map(|x| x.to_string_lossy().to_string()).unwrap_or_else(|| "agent".into());
+            let dst = dir.join(format!("{}.md", name));
+            match fs::copy(&path, &dst) {
+                Ok(_) => json!({"ok": true, "name": name}),
+                Err(e) => json!({"ok": false, "err": e.to_string()}),
+            }
+        }
+        "pickPath" => Value::Null,
         "ttsSelect" => {
             let id = arg(args, 0);
             app.tts.lock().unwrap_or_else(|e| e.into_inner()).selected = id.clone();

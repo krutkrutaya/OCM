@@ -3040,7 +3040,7 @@ a:hover {
 .effort-pill .effort-val{font-weight:600}
 .effort-pill.on{background:var(--fg) !important;color:var(--bg) !important}
 .effort-pop{
-  position:fixed;z-index:610;width:300px;max-width:calc(100vw - 16px);padding:14px 16px 12px;border-radius:18px;
+  position:fixed;z-index:610;width:320px;max-width:calc(100vw - 16px);padding:16px 18px 14px;border-radius:18px;
   background:var(--sheet,var(--card,#fff));color:var(--lc-t,var(--fg));
   border:1px solid var(--line);box-shadow:0 20px 52px rgba(0,0,0,.28);
   opacity:0;transform:translateY(8px) scale(.97);transform-origin:bottom center;
