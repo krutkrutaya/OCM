@@ -123,7 +123,7 @@ function draw(){
     if(skipJunk(p,n))return;
     const isDir=n.type==='directory',isOpen=isDir&&exp.has(n.path),st=gst[n.path];
     const isHtml=!isDir&&(n.name.endsWith('.html')||n.name.endsWith('.htm'));
-    const row=h('div',{class:'tn file-row-modern'+(n.ignored?' ign':'')+(st==='modified'?' m':st==='added'?' a':''),style:{paddingLeft:(10+depth*14)+'px'}},
+    const row=h('div',{class:'tn file-row-modern'+(n.ignored?' ign':'')+(st==='modified'?' m':st==='added'?' a':''),style:{paddingLeft:(10+depth*19)+'px'}},
       isDir?O.icon(isOpen?'chevD':'chevR'):h('span',{style:{width:'20px',flex:'none'}}),
       O.fileIcon(n.name,isDir,isOpen),
       h('span',{class:'nm grow'},n.name),

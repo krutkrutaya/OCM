@@ -2305,6 +2305,7 @@ fn main() {
             let win = tauri::WebviewWindowBuilder::new(app, "main", url)
                 .title("Liry Code")
                 .decorations(false)
+                .maximized(true)
                 .inner_size(1280.0, 820.0)
                 .min_inner_size(1024.0, 640.0)
                 .build()?;

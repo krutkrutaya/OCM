@@ -115,9 +115,11 @@ O.chatInit=root=>{
       tpsTip.classList.add('on');
     }
     if(tpsMsg){
+      // подсказка показывается под текстом ответа (а не у курсора)
       const w=tpsTip.offsetWidth,h0=tpsTip.offsetHeight;
-      tpsTip.style.left=Math.max(8,Math.min(e.clientX+14,innerWidth-w-8))+'px';
-      tpsTip.style.top=Math.max(8,Math.min(e.clientY+18,innerHeight-h0-8))+'px';
+      const r=el.getBoundingClientRect();
+      tpsTip.style.left=Math.max(8,Math.min(r.left+2,innerWidth-w-8))+'px';
+      tpsTip.style.top=Math.max(8,Math.min(r.bottom+2,innerHeight-h0-8))+'px';
     }
   });
   msgsEl.addEventListener('mouseleave',hideTps);
@@ -1436,7 +1438,7 @@ async function onSend(opts){
     if(chatRoot)chatRoot.classList.remove('chat-launching','is-empty');
     const m=O.upsertMsg({id:mid,sessionID:sid,role:'user',time:{created:Date.now()},agent:S.agent,model:S.model});m.local=true;
     m.parts=parts.map((p,i)=>Object.assign({id:'prt_local'+i,sessionID:sid,messageID:mid},p));pending=null;bus.emit('msg',sid,m);hidePending();scrollEnd(true);
-    await api('POST','/session/'+sid+'/prompt_async',{messageID:mid,agent:sendAgent(),model:S.model,variant:(O.voiceChatActive?voiceVariant():S.variant)||undefined,system:onDevice()?(nickPrompt()||undefined):[nickPrompt(),selfCheck(),O.store.get('pcFast',false)?FAST_SYS:'',O.store.get('pcPersist',false)?PERSIST_SYS:'',O.chatSystem?O.chatSystem():'','You are Liry, the coding assistant in Liry Code for Android. Use the user’s language. When asked for app controls, offer a button such as <button data-action="settings">Настройки</button>. Allowed navigation: settings, appearance, models, local_models, voices, files, term. Only claim navigation after user interaction. For independent tasks you may delegate to available subagents via the Task tool.',O.store.get('localImage',false)?'For explicit image requests, run ~/.liry/models/sd/build/bin/sd-cli -m ~/.liry/models/sd.gguf -p PROMPT --steps 12 -o /root/picture.png with a properly quoted prompt. Show the resulting file as a Markdown image only after verifying it exists.':'',O.voiceChatActive?O.voiceSystem:''].join(' '),parts},{timeout:30000});
+    await api('POST','/session/'+sid+'/prompt_async',{messageID:mid,agent:sendAgent(),model:S.model,variant:(O.voiceChatActive?voiceVariant():S.variant)||undefined,system:onDevice()?(nickPrompt()||undefined):[nickPrompt(),selfCheck(),O.store.get('pcFast',false)?FAST_SYS:'',O.store.get('pcPersist',false)?PERSIST_SYS:'',O.chatSystem?O.chatSystem():'','You are Liry, the coding assistant in Liry Code for Android. Use the user’s language. When asked for app controls, offer a button such as <button data-action="settings">Настройки</button>. Allowed navigation: settings, appearance, models, local_models, voices, files, term. Only claim navigation after user interaction. For independent tasks you may delegate to available subagents via the Task tool.','You have internet access through webfetch: to search the web, open https://html.duckduckgo.com/html/?q=<query> or https://www.bing.com/search?q=<query>, then fetch the result pages you need. Never claim that you cannot search the internet.',O.store.get('localImage',false)?'For explicit image requests, run ~/.liry/models/sd/build/bin/sd-cli -m ~/.liry/models/sd.gguf -p PROMPT --steps 12 -o /root/picture.png with a properly quoted prompt. Show the resulting file as a Markdown image only after verifying it exists.':'',O.voiceChatActive?O.voiceSystem:''].join(' '),parts},{timeout:30000});
     return true;
   }catch(e){
     pending=null;hidePending();if(!S.sid)renderAll();
