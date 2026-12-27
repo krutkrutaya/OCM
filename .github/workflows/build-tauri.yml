@@ -57,6 +57,13 @@ jobs:
           echo "opencode_core=$OPENCODE_TAG" > runtime-info.txt
           bash scripts/fetch-ui-deps.sh
 
+      - name: Stage UI into tauri resources
+        run: |
+          mkdir -p tauri/resources
+          cp -r app/src/main/assets/ui tauri/resources/ui
+          test -f tauri/resources/ui/index.html
+          test -f tauri/resources/ui/js/pcboot.js
+
       - name: Hub URL
         env:
           HUB_URL: ${{ secrets.HUB_URL }}
