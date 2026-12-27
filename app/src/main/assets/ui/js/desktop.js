@@ -276,6 +276,8 @@
         // поля ввода оставляем с обычным (но ч/б) выделением, чтобы было видно, что выделено
         'html[data-liry-pc] ::selection{background:transparent !important;color:inherit !important;text-shadow:none !important}',
         'html[data-liry-pc] :is(input,textarea,[contenteditable="true"])::selection{background:color-mix(in srgb,var(--fg) 22%,transparent) !important;color:inherit !important}',
+        // страховка: если капсулы почему-то не нарисовались — возвращаем обычное ч/б выделение
+        'html[data-liry-pc].pc-sel-fallback :is(#msgs,#agentlog,#pane-news,#pc-sessions,#pane-side,#pane-files,#top) ::selection{background:color-mix(in srgb,var(--fg) 20%,transparent) !important;color:inherit !important}',
         '#pc-sel{position:fixed;inset:0;pointer-events:none;z-index:35;overflow:hidden}',
         '#pc-sel i{position:absolute;display:block;border-radius:7px;background:color-mix(in srgb,var(--fg) 12%,transparent);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--fg) 46%,transparent)}',
         'html[data-theme="opencode"] #pc-sel i,#pc-sel i.pc-sel-dark{background:color-mix(in srgb,var(--fg) 13%,transparent);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--fg) 58%,transparent)}',
@@ -288,15 +290,16 @@
       const drawSel=()=>{
         selRaf=0;
         const sel=window.getSelection?window.getSelection():null;
-        if(!sel||sel.isCollapsed||!sel.rangeCount){ if(layer.childNodes.length)layer.textContent='';lastKey='';return; }
+        const rootEl=document.documentElement;
+        if(!sel||sel.isCollapsed||!sel.rangeCount){ if(layer.childNodes.length)layer.textContent='';lastKey='';rootEl.classList.remove('pc-sel-fallback');return; }
         const range=sel.getRangeAt(0);
         const anc=range.commonAncestorContainer;
         const hostEl=anc.nodeType===1?anc:anc.parentElement;
-        if(!hostEl||hostEl.closest('input,textarea,[contenteditable="true"],.sh-root,.lc-drop-root,.mm,.xterm')){ if(layer.childNodes.length)layer.textContent='';return; }
-        if(!hostEl.closest('#msgs,#agentlog,#pane-news,#pc-sessions,#pane-side,#pane-files,#top')){ if(layer.childNodes.length)layer.textContent='';return; }
+        if(!hostEl||hostEl.closest('input,textarea,[contenteditable="true"],.sh-root,.lc-drop-root,.mm,.xterm')){ if(layer.childNodes.length)layer.textContent='';rootEl.classList.remove('pc-sel-fallback');return; }
+        if(!hostEl.closest('#msgs,#agentlog,#pane-news,#pc-sessions,#pane-side,#pane-files,#top')){ if(layer.childNodes.length)layer.textContent='';rootEl.classList.remove('pc-sel-fallback');return; }
         let rects=[];
-        try{rects=range.getClientRects()}catch(e){return}
-        const dark=document.documentElement.dataset.theme==='opencode';
+        try{rects=range.getClientRects()}catch(e){rects=[]}
+        const dark=rootEl.dataset.theme==='opencode';
         // ключ для пропуска лишних перерисовок
         let key=dark?'d':'l';
         const smooth=[];
@@ -307,6 +310,8 @@
           smooth.push(r);
           key+='|'+Math.round(r.left)+','+Math.round(r.top)+','+Math.round(r.width)+','+Math.round(r.height);
         }
+        if(!smooth.length){ if(layer.childNodes.length)layer.textContent='';lastKey='';rootEl.classList.add('pc-sel-fallback');return; }
+        rootEl.classList.remove('pc-sel-fallback');
         if(key===lastKey)return;
         lastKey=key;
         const frag=document.createDocumentFragment();
