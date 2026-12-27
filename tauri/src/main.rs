@@ -8,7 +8,7 @@ use base64::Engine as _;
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::fs;
-use std::io::{Read, Write};
+use std::io::{BufRead, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::mpsc::{self, Receiver, Sender};
@@ -25,6 +25,17 @@ fn now_ms() -> u128 {
 
 fn b64(data: &[u8]) -> String {
     base64::engine::general_purpose::STANDARD.encode(data)
+}
+
+/// Запуск без мелькающего чёрного окна консоли (CREATE_NO_WINDOW).
+fn quiet(program: impl AsRef<std::ffi::OsStr>) -> Command {
+    let mut c = Command::new(program);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        c.creation_flags(0x08000000);
+    }
+    c
 }
 
 // ---------------------------------------------------------------- состояние
@@ -235,7 +246,7 @@ fn start_server(app: Arc<App>, uid: String) {
             let log_path = app.files_dir(&uid).join("server.log");
             let _ = fs::create_dir_all(log_path.parent().unwrap());
             let log = fs::File::create(&log_path).ok();
-            let child = Command::new(core_path_of(&app))
+            let child = quiet(core_path_of(&app))
                 .arg("serve").arg("--hostname").arg("127.0.0.1").arg("--port").arg(port.to_string())
                 .current_dir(&home)
                 .env_clear()
@@ -441,7 +452,7 @@ fn rpc(app: &Arc<App>, name: &str, args: &[Value]) -> Value {
         }
         "copy" => {
             let text = arg(args, 0);
-            let _ = Command::new("powershell").args(["-NoProfile", "-Command", "Set-Clipboard -Value ([Console]::In.ReadToEnd())"])
+            let _ = quiet("powershell").args(["-NoProfile", "-Command", "Set-Clipboard -Value ([Console]::In.ReadToEnd())"])
                 .stdin(Stdio::piped()).spawn().and_then(|mut c| {
                     if let Some(mut si) = c.stdin.take() { let _ = si.write_all(text.as_bytes()); }
                     c.wait()
@@ -449,13 +460,13 @@ fn rpc(app: &Arc<App>, name: &str, args: &[Value]) -> Value {
             Value::Null
         }
         "pasteText" => {
-            let out = Command::new("powershell").args(["-NoProfile", "-Command", "Get-Clipboard -Raw"]).output();
+            let out = quiet("powershell").args(["-NoProfile", "-Command", "Get-Clipboard -Raw"]).output();
             Value::String(out.map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string()).unwrap_or_default())
         }
         "openLink" | "openApp" => {
             let target = arg(args, 0);
             if !target.is_empty() {
-                let _ = Command::new("cmd").args(["/C", "start", "", &target]).spawn();
+                let _ = quiet("cmd").args(["/C", "start", "", &target]).spawn();
             }
             Value::Bool(true)
         }
@@ -838,7 +849,7 @@ fn tts_speak(app: &Arc<App>, text: String, speed: f64) -> i64 {
             let bytes: Vec<u8> = script.encode_utf16().flat_map(|u| u.to_le_bytes()).collect();
             b64(&bytes)
         };
-        let ok = Command::new("powershell").args(["-NoProfile", "-EncodedCommand", &enc]).output().is_ok();
+        let ok = quiet("powershell").args(["-NoProfile", "-EncodedCommand", &enc]).output().is_ok();
         let bytes = if ok { fs::read(&wav_path).unwrap_or_default() } else { Vec::new() };
         let _ = fs::remove_file(&wav_path);
         let cur_gen = { app2.tts.lock().unwrap().gen };
@@ -1036,27 +1047,6 @@ fn find_html(dir: &Path, depth: usize) -> Option<PathBuf> {
 
 // ---------------------------------------------------------------- SSE-клиенты UI
 
-struct ChanReader { rx: Receiver<String>, buf: Vec<u8>, pos: usize }
-
-impl Read for ChanReader {
-    fn read(&mut self, out: &mut [u8]) -> std::io::Result<usize> {
-        if self.pos >= self.buf.len() {
-            match self.rx.recv_timeout(Duration::from_secs(25)) {
-                Ok(chunk) => { self.buf = chunk.into_bytes(); self.pos = 0; }
-                Err(mpsc::RecvTimeoutError::Timeout) => { self.buf = b": ping\n\n".to_vec(); self.pos = 0; }
-                Err(mpsc::RecvTimeoutError::Disconnected) => return Ok(0),
-            }
-        }
-        let n = std::cmp::min(out.len(), self.buf.len() - self.pos);
-        out[..n].copy_from_slice(&self.buf[self.pos..self.pos + n]);
-        self.pos += n;
-        Ok(n)
-    }
-}
-
-// ---------------------------------------------------------------- чимы, обновления, локальные модели
-
-/// Тот же тембр, что Notifier.kt/notifier.js: синус + тихая октава, атака 28 мс.
 fn chime_pcm(kind: &str) -> (Vec<u8>, u32) {
     let tones: &[(f64, usize, usize)] = match kind {
         "done" => &[(659.25, 260, 0), (880.0, 520, 0)],
@@ -1183,7 +1173,7 @@ fn apply_core_update(app: Arc<App>) {
                 if total > 0 && done * 100 / total != last { last = done * 100 / total; app.emit("update", json!({"pct": last, "what": "core"})); }
             }
             drop(f);
-            let _ = Command::new("C:\\Windows\\System32\\tar.exe").args(["-xf", &zip.to_string_lossy(), "-C", &dir.to_string_lossy()]).output();
+            let _ = quiet("C:\\Windows\\System32\\tar.exe").args(["-xf", &zip.to_string_lossy(), "-C", &dir.to_string_lossy()]).output();
             let _ = fs::remove_file(&zip);
             let bin = dir.join("opencode.exe");
             if !bin.exists() { return Err("opencode.exe не найден в архиве".into()); }
@@ -1327,7 +1317,7 @@ fn local_model_run(app: Arc<App>, id: String, kind: String, extra: Vec<String>) 
                 report("error", &e, None);
                 return;
             }
-            let _ = Command::new("C:\\Windows\\System32\\tar.exe").args(["-xf", &zip.to_string_lossy(), "-C", &eng_dir.to_string_lossy()]).output();
+            let _ = quiet("C:\\Windows\\System32\\tar.exe").args(["-xf", &zip.to_string_lossy(), "-C", &eng_dir.to_string_lossy()]).output();
             let _ = fs::remove_file(&zip);
         }
         // llama-server лежит в подпапке llama-b13559-bin-win-cpu-x64/
@@ -1337,7 +1327,7 @@ fn local_model_run(app: Arc<App>, id: String, kind: String, extra: Vec<String>) 
         if !exe.exists() { report("error", "llama-server.exe не найден после распаковки", None); return; }
         let key: String = (0..16).map(|_| format!("{:02x}", rand::random::<u8>())).collect();
         report("loading", "Запускаю модель", None);
-        let child = Command::new(&exe)
+        let child = quiet(&exe)
             .args(["-m", &dst.to_string_lossy(), "--host", "127.0.0.1", "--port", "18592", "--alias", &kind, "--api-key", &key, "-c", "16384", "-np", "1", "--jinja"])
             .current_dir(&eng_dir).stdout(Stdio::null()).stderr(Stdio::null()).stdin(Stdio::null()).spawn();
         match child {
@@ -1363,6 +1353,8 @@ fn local_model_stop(app: &Arc<App>) {
 
 // ---------------------------------------------------------------- main
 
+// ---------------------------------------------------------------- HTTP-сервер (std, без tiny_http)
+
 fn mime_of(path: &str) -> &'static str {
     match path.rsplit('.').next().unwrap_or("").to_ascii_lowercase().as_str() {
         "html" | "htm" => "text/html; charset=utf-8",
@@ -1385,6 +1377,163 @@ fn mime_of(path: &str) -> &'static str {
         "wasm" => "application/wasm",
         _ => "application/octet-stream",
     }
+}
+
+fn reason(code: u16) -> &'static str {
+    match code { 200 => "OK", 204 => "No Content", 404 => "Not Found", 405 => "Method Not Allowed", _ => "Error" }
+}
+
+fn respond(mut out: std::net::TcpStream, code: u16, ctype: &str, body: &[u8]) -> std::io::Result<()> {
+    let head = format!(
+        "HTTP/1.1 {} {}\r\nContent-Type: {}\r\nContent-Length: {}\r\nCache-Control: no-cache\r\nAccess-Control-Allow-Origin: *\r\nConnection: close\r\n\r\n",
+        code, reason(code), ctype, body.len()
+    );
+    out.write_all(head.as_bytes())?;
+    out.write_all(body)?;
+    out.flush()
+}
+
+fn serve(app: Arc<App>, listener: std::net::TcpListener) {
+    for stream in listener.incoming().flatten() {
+        let app = app.clone();
+        thread::spawn(move || { let _ = handle_conn(app, stream); });
+    }
+}
+
+fn handle_conn(app: Arc<App>, stream: std::net::TcpStream) -> std::io::Result<()> {
+    stream.set_read_timeout(Some(Duration::from_secs(60)))?;
+    let mut reader = std::io::BufReader::new(stream.try_clone()?);
+    let mut line = String::new();
+    reader.read_line(&mut line)?;
+    let mut parts = line.split_whitespace();
+    let method = parts.next().unwrap_or("").to_string();
+    let target = parts.next().unwrap_or("/").to_string();
+    let mut content_length = 0usize;
+    loop {
+        let mut h = String::new();
+        if reader.read_line(&mut h)? == 0 { break; }
+        if h == "\r\n" || h == "\n" || h.is_empty() { break; }
+        let lower = h.to_ascii_lowercase();
+        if let Some(v) = lower.strip_prefix("content-length:") { content_length = v.trim().parse().unwrap_or(0); }
+    }
+    let mut body = vec![0u8; content_length.min(64 * 1024 * 1024)];
+    if !body.is_empty() { reader.read_exact(&mut body)?; }
+    let body = String::from_utf8_lossy(&body).to_string();
+
+    let (path, query) = match target.split_once('?') { Some((p, q)) => (p.to_string(), q.to_string()), None => (target.clone(), String::new()) };
+
+    if method == "POST" {
+        match path.as_str() {
+            "/_rpc/claim" => {
+                let key: String = (0..24).map(|_| format!("{:02x}", rand::random::<u8>())).collect();
+                *app.rpc_key.lock().unwrap() = key.clone();
+                let methods = ["state","start","restartServer","resetConfig","readLog","isOnline","ls","fs","readText","writeText","cfgRead","cfgWrite","copy","pasteText","openLink","openApp","signIn","signInGuest","signInEmail","signOut","setFlag","notify","testSound","setVoiceChatActive","setImmersive","insets","immersiveOn","setTheme","minimize","http","extHttp","drop","sseStart","sseStop","wsOpen","wsSend","wsClose","preparePreview","pickFile","pickPath","ttsSelect","ttsStatus","ttsPrepare","ttsSpeak","ttsStop","ttsDelete","startVoiceInput","stopVoiceInput","cancelVoiceInput","localModel","checkUpdates","applyAppUpdate","applyCoreUpdate","cacheMediaImage","saveMediaImage","shareImage","share","install","resetInstall","grant"];
+                let out = json!({"key": key, "methods": methods.to_vec()}).to_string();
+                respond(stream, 200, "application/json", out.as_bytes())
+            }
+            "/_rpc/run" => {
+                let v: Value = serde_json::from_str(&body).unwrap_or(json!({}));
+                let key = v["key"].as_str().unwrap_or("").to_string();
+                let valid = { let k = app.rpc_key.lock().unwrap(); !k.is_empty() && *k == key };
+                let out = if !valid { "{}".to_string() } else {
+                    let name = v["name"].as_str().unwrap_or("");
+                    let args: Vec<Value> = v["args"].as_array().cloned().unwrap_or_default();
+                    let res = rpc(&app, name, &args);
+                    json!({"v": res}).to_string()
+                };
+                respond(stream, 200, "application/json", out.as_bytes())
+            }
+            "/_rpc/ld" => {
+                let v: Value = serde_json::from_str(&body).unwrap_or(json!({}));
+                let ch = v["channel"].as_str().unwrap_or("");
+                match ch {
+                    "win:maximize" | "win:minimize" | "win:close" => win_ctl(&app, ch),
+                    "tts:started" => {
+                        let gen = v["payload"]["gen"].as_u64().unwrap_or(0);
+                        let id = v["payload"]["id"].as_u64().unwrap_or(0);
+                        if app.tts.lock().unwrap().gen == gen { app.emit("tts_chunk", json!({"id": id})); }
+                    }
+                    "tts:done" => { app.emit("tts_level", json!({"level": 0.0})); app.emit("tts_state", json!({"state": "idle"})); }
+                    _ => {}
+                }
+                respond(stream, 200, "application/json", b"{}")
+            }
+            _ => respond(stream, 404, "text/plain", b"not found"),
+        }
+    } else if path == "/_events" {
+        sse_stream(app, stream)
+    } else if path == "/_win/close" { win_ctl(&app, "win:close"); respond(stream, 200, "text/plain", b"ok") }
+    else if path == "/_win/max" { win_ctl(&app, "win:maximize"); respond(stream, 200, "text/plain", b"ok") }
+    else if path == "/_win/min" { win_ctl(&app, "win:minimize"); respond(stream, 200, "text/plain", b"ok") }
+    else {
+        match static_response(&app, &path, &query) {
+            Some((bytes, ctype)) => respond(stream, 200, &ctype, &bytes),
+            None => respond(stream, 404, "text/plain; charset=utf-8", "not found".as_bytes()),
+        }
+    }
+}
+
+/// SSE: события из Rust в UI. Свой стриминг — tiny_http здесь ждал EOF и не отдавал ничего.
+fn sse_stream(app: Arc<App>, mut out: std::net::TcpStream) -> std::io::Result<()> {
+    out.write_all(b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nCache-Control: no-cache\r\nAccess-Control-Allow-Origin: *\r\nConnection: keep-alive\r\n\r\n")?;
+    out.write_all(b"retry: 1500\n\n")?;
+    out.flush()?;
+    let (tx, rx): (Sender<String>, Receiver<String>) = mpsc::channel();
+    app.subs.lock().unwrap().push(tx);
+    loop {
+        match rx.recv_timeout(Duration::from_secs(25)) {
+            Ok(line) => { if out.write_all(line.as_bytes()).is_err() || out.flush().is_err() { break; } }
+            Err(mpsc::RecvTimeoutError::Timeout) => { if out.write_all(b": ping\n\n").is_err() { break; } let _ = out.flush(); }
+            Err(mpsc::RecvTimeoutError::Disconnected) => break,
+        }
+    }
+    Ok(())
+}
+
+fn win_ctl(app: &Arc<App>, ch: &str) {
+    if let Some(w) = app.win.lock().unwrap().as_ref() {
+        match ch {
+            "win:maximize" => { if w.is_maximized().unwrap_or(false) { let _ = w.unmaximize(); } else { let _ = w.maximize(); } }
+            "win:minimize" => { let _ = w.minimize(); }
+            "win:close" => { let _ = w.close(); }
+            _ => {}
+        }
+    }
+}
+
+/// Статика UI, /_resp, /_preview (со storage-shim), /_media.
+fn static_response(app: &Arc<App>, path: &str, query: &str) -> Option<(Vec<u8>, String)> {
+    let uid = app.uid();
+    let dec = url_decode(path);
+    if let Some(id) = dec.strip_prefix("/_resp/") {
+        let id: String = id.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '.' || *c == '_' || *c == '-').collect();
+        let f = app.cache_dir(&uid).join("resp").join(id);
+        return fs::read(&f).ok().map(|b| (b, "application/octet-stream".to_string()));
+    }
+    if let Some(rel) = dec.strip_prefix("/_preview/") {
+        let f = app.cache_dir(&uid).join("preview").join(rel);
+        if !f.exists() { return None; }
+        let mut data = fs::read(&f).ok()?;
+        if rel.ends_with(".html") || rel.ends_with(".htm") {
+            let mut html = String::from_utf8_lossy(&data).to_string();
+            let shim = "<script>(function(){function m(){var d=Object.create(null);return{getItem:function(k){return k in d?d[k]:null},setItem:function(k,v){d[k]=String(v)},removeItem:function(k){delete d[k]},clear:function(){d=Object.create(null)},key:function(i){return Object.keys(d)[i]||null},get length(){return Object.keys(d).length}}};['localStorage','sessionStorage'].forEach(function(n){try{window[n].length}catch(e){try{Object.defineProperty(window,n,{value:m(),configurable:true})}catch(_){}}})})()</script>";
+            if let Some(pos) = html.find('>') { html.insert_str(pos + 1, shim); }
+            data = html.into_bytes();
+        }
+        return Some((data, mime_of(&f.to_string_lossy()).to_string()));
+    }
+    if dec == "/_media/" {
+        let mut raw = String::new();
+        for pair in query.split('&') { if let Some(v) = pair.strip_prefix("path=") { raw = url_decode(v); } }
+        let f = app.resolve_any(&uid, &raw);
+        let data = fs::read(&f).ok()?;
+        return Some((data, mime_of(&f.to_string_lossy()).to_string()));
+    }
+    let rel = if dec == "/" || dec == "/index.html" { "index.html".to_string() } else { dec.trim_start_matches('/').to_string() };
+    let f = app.ui_dir.join(&rel);
+    if !f.starts_with(&app.ui_dir) || !f.is_file() { return None; }
+    let data = fs::read(&f).ok()?;
+    Some((data, mime_of(&rel).to_string()))
 }
 
 fn main() {
@@ -1415,11 +1564,11 @@ fn main() {
                 lm_gen: std::sync::atomic::AtomicU64::new(0),
             });
 
-            // локальный UI-сервер
-            let server = tiny_http::Server::http("127.0.0.1:0").map_err(|e| format!("ui server: {}", e))?;
-            let port = server.server_addr().to_ip().map(|a| a.port()).unwrap_or(0);
+            // локальный UI-сервер (std): SSE стримится без ожидания EOF
+            let listener = std::net::TcpListener::bind("127.0.0.1:0").map_err(|e| format!("ui server: {}", e))?;
+            let port = listener.local_addr().map_err(|e| e.to_string())?.port();
             let st2 = st.clone();
-            thread::spawn(move || serve(st2, server));
+            thread::spawn(move || serve(st2, listener));
 
             // окно
             let url = tauri::WebviewUrl::External(format!("http://127.0.0.1:{}/index.html", port).parse().unwrap());
@@ -1442,135 +1591,4 @@ fn main() {
         })
         .run(tauri::generate_context!())
         .expect("error while running Liry Code");
-}
-
-fn serve(app: Arc<App>, server: tiny_http::Server) {
-    // поток на запрос: SSE /_events живёт долго и не должен блокировать статику
-    for req in server.incoming_requests() {
-        let app = app.clone();
-        thread::spawn(move || handle_req(app, req));
-    }
-}
-
-fn handle_req(app: Arc<App>, mut req: tiny_http::Request) {
-    {
-        let url = req.url().to_string();
-        let path = url.split('?').next().unwrap_or("/").to_string();
-        let method = req.method().clone();
-        if method == tiny_http::Method::Post {
-            let mut body = String::new();
-            let _ = req.as_reader().read_to_string(&mut body);
-            match path.as_str() {
-                "/_rpc/claim" => {
-                    let key: String = (0..24).map(|_| format!("{:02x}", rand::random::<u8>())).collect();
-                    *app.rpc_key.lock().unwrap() = key.clone();
-                    let methods = ["state","start","restartServer","resetConfig","readLog","isOnline","ls","fs","readText","writeText","cfgRead","cfgWrite","copy","pasteText","openLink","openApp","signIn","signInGuest","signInEmail","signOut","setFlag","notify","testSound","setVoiceChatActive","setImmersive","insets","immersiveOn","setTheme","minimize","http","extHttp","drop","sseStart","sseStop","wsOpen","wsSend","wsClose","preparePreview","pickFile","pickPath","ttsSelect","ttsStatus","ttsPrepare","ttsSpeak","ttsStop","ttsDelete","startVoiceInput","stopVoiceInput","cancelVoiceInput","localModel","checkUpdates","applyAppUpdate","applyCoreUpdate","cacheMediaImage","saveMediaImage","shareImage","share","install","resetInstall","grant"];
-                    let out = json!({"key": key, "methods": methods.to_vec()}).to_string();
-                    let _ = req.respond(tiny_http::Response::from_string(out).with_header(tiny_http::Header::from_bytes(&b"Content-Type"[..], &b"application/json"[..]).unwrap()));
-                }
-                "/_rpc/run" => {
-                    let v: Value = serde_json::from_str(&body).unwrap_or(json!({}));
-                    let key = v["key"].as_str().unwrap_or("").to_string();
-                    let valid = { let k = app.rpc_key.lock().unwrap(); !k.is_empty() && *k == key };
-                    let out = if !valid { "{}".to_string() } else {
-                        let name = v["name"].as_str().unwrap_or("");
-                        let args: Vec<Value> = v["args"].as_array().cloned().unwrap_or_default();
-                        let res = rpc(&app, name, &args);
-                        json!({"v": res}).to_string()
-                    };
-                    let _ = req.respond(tiny_http::Response::from_string(out).with_header(tiny_http::Header::from_bytes(&b"Content-Type"[..], &b"application/json"[..]).unwrap()));
-                }
-                "/_rpc/ld" => {
-                    // каналы LiryDesktop (win:maximize, tts:started, voice:pcm…)
-                    let v: Value = serde_json::from_str(&body).unwrap_or(json!({}));
-                    let ch = v["channel"].as_str().unwrap_or("");
-                    match ch {
-                        "win:maximize" | "win:minimize" | "win:close" => win_ctl(&app, ch),
-                        "tts:started" => {
-                            // рендерер начал воспроизведение фразы
-                            let gen = v["payload"]["gen"].as_u64().unwrap_or(0);
-                            let id = v["payload"]["id"].as_u64().unwrap_or(0);
-                            if app.tts.lock().unwrap().gen == gen { app.emit("tts_chunk", json!({"id": id})); }
-                        }
-                        "tts:done" => { app.emit("tts_level", json!({"level": 0.0})); app.emit("tts_state", json!({"state": "idle"})); }
-                        "voice:pcm" => {}
-                        _ => {}
-                    }
-                    let _ = req.respond(tiny_http::Response::from_string("{}"));
-                }
-                _ => { let _ = req.respond(tiny_http::Response::from_string("not found").with_status_code(404)); }
-            }
-            return;
-        }
-        // GET
-        if path == "/_events" {
-            let (tx, rx): (Sender<String>, Receiver<String>) = mpsc::channel();
-            app.subs.lock().unwrap().push(tx);
-            let reader = ChanReader { rx, buf: b"retry: 1500\n\n".to_vec(), pos: 0 };
-            let resp = tiny_http::Response::new(
-                tiny_http::StatusCode(200),
-                vec![tiny_http::Header::from_bytes(&b"Content-Type"[..], &b"text/event-stream"[..]).unwrap(),
-                     tiny_http::Header::from_bytes(&b"Cache-Control"[..], &b"no-cache"[..]).unwrap()],
-                reader, None, None);
-            let _ = req.respond(resp);
-            return;
-        }
-        if path == "/_win/close" { win_ctl(&app, "win:close"); let _ = req.respond(tiny_http::Response::from_string("ok")); return; }
-        if path == "/_win/max" { win_ctl(&app, "win:maximize"); let _ = req.respond(tiny_http::Response::from_string("ok")); return; }
-        if path == "/_win/min" { win_ctl(&app, "win:minimize"); let _ = req.respond(tiny_http::Response::from_string("ok")); return; }
-        if let Some(resp) = serve_static(&app, &path, &url) {
-            let _ = req.respond(resp);
-        } else {
-            let _ = req.respond(tiny_http::Response::from_string("not found").with_status_code(404));
-        }
-    }
-}
-
-fn win_ctl(app: &Arc<App>, ch: &str) {
-    if let Some(w) = app.win.lock().unwrap().as_ref() {
-        match ch {
-            "win:maximize" => { if w.is_maximized().unwrap_or(false) { let _ = w.unmaximize(); } else { let _ = w.maximize(); } }
-            "win:minimize" => { let _ = w.minimize(); }
-            "win:close" => { let _ = w.close(); }
-            _ => {}
-        }
-    }
-}
-
-fn serve_static(app: &Arc<App>, path: &str, url: &str) -> Option<tiny_http::Response<std::io::Cursor<Vec<u8>>>> {
-    let uid = app.uid();
-    let dec = url_decode(path);
-    if dec.starts_with("/_resp/") {
-        let id = dec.trim_start_matches("/_resp/").chars().filter(|c| c.is_ascii_alphanumeric() || *c == '.' || *c == '_' || *c == '-').collect::<String>();
-        let f = app.cache_dir(&uid).join("resp").join(id);
-        let data = fs::read(&f).ok()?;
-        return Some(tiny_http::Response::from_data(data).with_header(tiny_http::Header::from_bytes(&b"Content-Type"[..], &b"application/octet-stream"[..]).unwrap()));
-    }
-    if dec.starts_with("/_preview/") {
-        let rel = dec.trim_start_matches("/_preview/");
-        let f = app.cache_dir(&uid).join("preview").join(rel);
-        if !f.exists() { return None; }
-        let mut data = fs::read(&f).ok()?;
-        if rel.ends_with(".html") || rel.ends_with(".htm") {
-            let mut html = String::from_utf8_lossy(&data).to_string();
-            let shim = "<script>(function(){function m(){var d=Object.create(null);return{getItem:function(k){return k in d?d[k]:null},setItem:function(k,v){d[k]=String(v)},removeItem:function(k){delete d[k]},clear:function(){d=Object.create(null)},key:function(i){return Object.keys(d)[i]||null},get length(){return Object.keys(d).length}}};['localStorage','sessionStorage'].forEach(function(n){try{window[n].length}catch(e){try{Object.defineProperty(window,n,{value:m(),configurable:true})}catch(_){}}})})()</script>";
-            if let Some(pos) = html.find('>').map(|p| html[..=p].rfind("<head").map(|_| p + 1)) { if pos.is_some() { html.insert_str(pos.unwrap(), shim); } }
-            data = html.into_bytes();
-        }
-        return Some(tiny_http::Response::from_data(data).with_header(tiny_http::Header::from_bytes(&b"Content-Type"[..], mime_of(&f.to_string_lossy()).as_bytes()).unwrap()));
-    }
-    if let Some(q) = url.split_once('?').map(|(_, q)| q) {
-        if dec == "/_media/" {
-            let mut raw = String::new();
-            for pair in q.split('&') { if let Some(v) = pair.strip_prefix("path=") { raw = url_decode(v); } }
-            let f = app.resolve_any(&uid, &raw);
-            let data = fs::read(&f).ok()?;
-            return Some(tiny_http::Response::from_data(data).with_header(tiny_http::Header::from_bytes(&b"Content-Type"[..], mime_of(&f.to_string_lossy()).as_bytes()).unwrap()));
-        }
-    }
-    let rel = if dec == "/" || dec == "/index.html" { "index.html".to_string() } else { dec.trim_start_matches('/').to_string() };
-    let f = app.ui_dir.join(&rel);
-    if !f.starts_with(&app.ui_dir) || !f.exists() { return None; }
-    let data = fs::read(&f).ok()?;
-    Some(tiny_http::Response::from_data(data).with_header(tiny_http::Header::from_bytes(&b"Content-Type"[..], mime_of(&rel).as_bytes()).unwrap()))
 }
