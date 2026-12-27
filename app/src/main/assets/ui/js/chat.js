@@ -199,6 +199,14 @@ O.chatInit=root=>{
     else if(wasBusy){wasBusy=false;scheduleContinue()}
   });
   setInterval(()=>{if(!O.store.get('pcPersist',false)&&persistTimer){clearTimeout(persistTimer);persistTimer=null}},3000);
+  // persistent переживает перезапуск приложения: открыли сессию — агент сразу продолжает
+  bus.on('open',()=>{
+    if(!O.store.get('pcPersist',false)||!S.sid)return;
+    const st=S.status[S.sid];
+    if(st&&st.type&&st.type!=='idle')return;
+    const list=O.visibleMsgs(S.sid);const last=list[list.length-1];
+    if(last&&last.info&&last.info.role==='assistant')scheduleContinue();
+  });
   O.chatBar&&setTimeout(O.chatBar,0);
   bus.on('msg',(sid,m)=>{if(sid!==S.sid)return;if(!m){renderAll();return;}const was=stick;ensureMsg(m);if(was)scrollEnd()});
   bus.on('part',(sid,m)=>{if(sid!==S.sid)return;const was=stick;ensureMsg(m);if(busy()||statusEl._k)renderStatus();if(was)scrollEnd()});
