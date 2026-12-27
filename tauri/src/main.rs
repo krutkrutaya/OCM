@@ -76,6 +76,12 @@ struct CoreState {
     running: bool,
 }
 
+struct TtsState {
+    gen: u64,
+    selected: String,
+    last_id: u64,
+}
+
 struct App {
     data_dir: PathBuf,
     ui_dir: PathBuf,
@@ -85,6 +91,14 @@ struct App {
     subs: Mutex<Vec<Sender<String>>>,
     rpc_key: Mutex<String>,
     win: Mutex<Option<tauri::WebviewWindow>>,
+    handle: Mutex<Option<tauri::AppHandle>>,
+    tts: Mutex<TtsState>,
+}
+
+type WsMap = Mutex<HashMap<String, Sender<tungstenite::Message>>>;
+fn ws_map() -> &'static WsMap {
+    static X: std::sync::OnceLock<WsMap> = std::sync::OnceLock::new();
+    X.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
 impl App {
@@ -484,15 +498,27 @@ fn rpc(app: &Arc<App>, name: &str, args: &[Value]) -> Value {
             Value::String(format!("/_preview/{}", rel))
         }
         "pickFile" | "pickPath" => Value::Null,
-        "ttsSelect" => Value::Bool(true),
-        "ttsStatus" => Value::String(json!({"engine":"system","voice":"","downloaded":false,"ready":false,"busy":false,"systemReady":false,"piperReady":false,"piperFailed":false,"edgeDown":true}).to_string()),
-        "ttsPrepare" | "ttsStop" | "ttsDelete" => Value::Null,
-        "ttsSpeak" => Value::Number(serde_json::Number::from(-1i64)),
-        "startVoiceInput" | "stopVoiceInput" | "cancelVoiceInput" => Value::Null,
+        "ttsSelect" => {
+            let id = arg(args, 0);
+            app.tts.lock().unwrap().selected = id.clone();
+            if ["irina","edge","system"].contains(&id.as_str()) { tts_stop(app); }
+            Value::Bool(true)
+        }
+        "ttsStatus" => Value::String(json!({"engine":"system","voice":"Системный голос","downloaded":true,"ready":true,"busy":false,"systemReady":true,"piperReady":false,"piperFailed":false,"edgeDown":true}).to_string()),
+        "ttsPrepare" => { tts_prepare(app); Value::Null }
+        "ttsStop" => { tts_stop(app); Value::Null }
+        "ttsDelete" => { tts_stop(app); Value::Null }
+        "ttsSpeak" => Value::Number(serde_json::Number::from(tts_speak(app, arg(args, 0), args.get(1).and_then(|v| v.as_f64()).unwrap_or(1.0)))),
+        "startVoiceInput" | "stopVoiceInput" | "cancelVoiceInput" => { app.emit("voice_error", json!({"message": "Голосовой ввод на Tauri пока не подключён"})); Value::Null }
         "localModel" => { let id = arg(args,0); if id == "stop" {} Value::Null }
-        "checkUpdates" => { app.emit("update", json!({})); Value::Null }
+        "checkUpdates" => { check_updates(app.clone()); Value::Null }
         "applyAppUpdate" | "applyCoreUpdate" => Value::Null,
-        "cacheMediaImage" => { let id = arg(args,0); app.emit("media_cached", json!({"id": id, "ok": false, "error": "not implemented"})); Value::Null }
+        "cacheMediaImage" => {
+            let id = arg(args, 0); let src = arg(args, 1); let fname = arg(args, 2);
+            let a2 = app.clone();
+            thread::spawn(move || cache_media(&a2, id, src, fname));
+            Value::Null
+        }
         "saveMediaImage" => Value::Null,
         "shareImage" | "share" => Value::Null,
         _ => Value::Null,
@@ -688,15 +714,239 @@ fn net_sse(app: Arc<App>) {
     });
 }
 
-fn ws_socks(app: &Arc<App>) -> &'static Mutex<HashMap<String, ()>> { static X: std::sync::OnceLock<Mutex<HashMap<String, ()>>> = std::sync::OnceLock::new(); X.get_or_init(|| Mutex::new(HashMap::new())) }
-
-fn net_ws(app: Arc<App>, _args: &[Value]) {
-    // WebSocket-терминал: подключаемся через tungstenite в потоке, события в UI
-    let _ = ws_socks(&app);
+fn net_ws(app: Arc<App>, args: &[Value]) {
+    let id = arg(args, 0);
+    let raw_path = arg(args, 1);
+    let path = translate_url(&app, &raw_path);
+    let port = app.core.lock().unwrap().port;
+    let auth = app.core_auth();
+    ws_close(&app, id.clone());
+    thread::spawn(move || {
+        use tungstenite::client::IntoClientRequest;
+        let url = format!("ws://127.0.0.1:{}{}", port, path);
+        let mut req = match url.into_client_request() { Ok(r) => r, Err(e) => { app.emit("ws", json!({"id": id, "t": "err", "d": e.to_string()})); return; } };
+        if let Ok(hv) = tungstenite::http::HeaderValue::from_str(&auth) { req.headers_mut().insert("Authorization", hv); }
+        let (mut ws, _) = match tungstenite::connect(req) {
+            Ok(x) => x,
+            Err(e) => { app.emit("ws", json!({"id": id, "t": "err", "d": e.to_string()})); return; }
+        };
+        app.emit("ws", json!({"id": id, "t": "open"}));
+        // неблокирующий ридер: короткий таймаут на сокете + опрос исходящей очереди
+        if let tungstenite::stream::MaybeTlsStream::Plain(tcp) = ws.get_mut() {
+            let _ = tcp.set_read_timeout(Some(Duration::from_millis(40)));
+        }
+        let (tx, rx) = mpsc::channel::<tungstenite::Message>();
+        ws_map().lock().unwrap().insert(id.clone(), tx);
+        loop {
+            while let Ok(m) = rx.try_recv() { if ws.send(m).is_err() { break; } }
+            match ws.read() {
+                Ok(tungstenite::Message::Text(t)) => app.emit("ws", json!({"id": id, "t": "msg", "d": t.as_str()})),
+                Ok(tungstenite::Message::Binary(b)) => {
+                    if !b.is_empty() && b[0] != 0 { app.emit("ws", json!({"id": id, "t": "bin", "d": b64(&b)})); }
+                }
+                Ok(tungstenite::Message::Close(_)) => { app.emit("ws", json!({"id": id, "t": "close"})); break; }
+                Ok(_) => {}
+                Err(tungstenite::Error::Io(e)) if e.kind() == std::io::ErrorKind::WouldBlock || e.kind() == std::io::ErrorKind::TimedOut => continue,
+                Err(e) => { app.emit("ws", json!({"id": id, "t": "err", "d": e.to_string()})); break; }
+            }
+        }
+        ws_map().lock().unwrap().remove(&id);
+    });
 }
 
-fn ws_send(_app: &App, _id: String, _text: String) {}
-fn ws_close(_app: &App, _id: String) {}
+fn ws_send(_app: &App, id: String, text: String) {
+    if let Some(tx) = ws_map().lock().unwrap().get(&id) {
+        let _ = tx.send(tungstenite::Message::Text(text.into()));
+    }
+}
+
+fn ws_close(_app: &App, id: String) {
+    if let Some(tx) = ws_map().lock().unwrap().remove(&id) {
+        let _ = tx.send(tungstenite::Message::Close(None));
+    }
+}
+
+// ---------------------------------------------------------------- TTS (SAPI → PCM в рендерер)
+
+fn tts_status(app: &App, state: &str, engine: &str, voice: &str, msg: Option<&str>) {
+    let mut o = json!({"state": state, "engine": engine, "voice": voice});
+    if let Some(m) = msg { o["message"] = json!(m); }
+    app.emit("tts_status", o);
+}
+
+fn tts_prepare(app: &Arc<App>) {
+    tts_status(app, "ready", "system", "Системный голос", None);
+}
+
+fn tts_speak(app: &Arc<App>, text: String, speed: f64) -> i64 {
+    let t = text.trim().to_string();
+    if t.is_empty() { return -1; }
+    let (gen, id) = {
+        let mut s = app.tts.lock().unwrap();
+        s.last_id += 1;
+        (s.gen, s.last_id)
+    };
+    tts_status(app, "ready", "system", "Системный голос", None);
+    app.emit("tts_state", json!({"state": "speaking"}));
+    app.emit("tts_chunk", json!({"id": id}));
+    let app2 = app.clone();
+    thread::spawn(move || {
+        // WAV через System.Speech (SAPI) — как системный фолбэк в tts.js
+        let wav_path = std::env::temp_dir().join(format!("liry-sapi-{}-{}.wav", now_ms(), id));
+        let rate = (((speed - 1.0) * 4.0).round() as i32).clamp(-6, 8);
+        let esc = t.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;").replace('\'', "&apos;");
+        let script = format!(
+            "Add-Type -AssemblyName System.Speech\n$s = New-Object System.Speech.Synthesis.SpeechSynthesizer\ntry {{ $v = $s.GetInstalledVoices() | Where-Object {{ $_.VoiceInfo.Culture.Name -like 'ru*' }} | Select-Object -First 1; if ($v) {{ $s.SelectVoice($v.VoiceInfo.Name) }} }} catch {{}}\n$s.Rate = {}\n$s.SetOutputToWaveFile('{}')\n$s.Speak('{}')\n$s.Dispose()\n",
+            rate, wav_path.to_string_lossy().replace('\'', "''"), esc
+        );
+        let enc: String = {
+            let bytes: Vec<u8> = script.encode_utf16().flat_map(|u| u.to_le_bytes()).collect();
+            b64(&bytes)
+        };
+        let ok = Command::new("powershell").args(["-NoProfile", "-EncodedCommand", &enc]).output().is_ok();
+        let bytes = if ok { fs::read(&wav_path).unwrap_or_default() } else { Vec::new() };
+        let _ = fs::remove_file(&wav_path);
+        let cur_gen = { app2.tts.lock().unwrap().gen };
+        if cur_gen != gen { return; }
+        match parse_wav(&bytes) {
+            Some((pcm, r)) => {
+                app2.emit("_ld", json!({"channel": "tts_audio_play", "payload": {"gen": gen, "id": id, "rate": r, "b64": b64(&pcm)}}));
+                app2.emit("tts_level", json!({"level": 0.3}));
+            }
+            None => {
+                app2.emit("tts_status", json!({"state": "error", "engine": "system", "message": "Системный голос не ответил (нет русского голоса?)"}));
+                app2.emit("tts_state", json!({"state": "idle"}));
+            }
+        }
+    });
+    id as i64
+}
+
+fn tts_stop(app: &Arc<App>) {
+    { app.tts.lock().unwrap().gen += 1; }
+    app.emit("_ld", json!({"channel": "tts_audio_stop", "payload": {}}));
+    app.emit("tts_level", json!({"level": 0.0}));
+    app.emit("tts_state", json!({"state": "idle"}));
+}
+
+/// WAV → (PCM16 LE байты, sampleRate); ищем chunk "fmt " и "data".
+fn parse_wav(buf: &[u8]) -> Option<(Vec<u8>, u32)> {
+    if buf.len() < 44 || &buf[0..4] != b"RIFF" || &buf[8..12] != b"WAVE" { return None; }
+    let mut off = 12usize;
+    let mut rate = 0u32;
+    let mut channels = 1u16;
+    let mut bits = 16u16;
+    let mut data: Option<&[u8]> = None;
+    while off + 8 <= buf.len() {
+        let id = &buf[off..off + 4];
+        let size = u32::from_le_bytes([buf[off + 4], buf[off + 5], buf[off + 6], buf[off + 7]]) as usize;
+        if id == b"fmt " && off + 24 <= buf.len() {
+            channels = u16::from_le_bytes([buf[off + 10], buf[off + 11]]);
+            rate = u32::from_le_bytes([buf[off + 12], buf[off + 13], buf[off + 14], buf[off + 15]]);
+            bits = u16::from_le_bytes([buf[off + 22], buf[off + 23]]);
+        } else if id == b"data" {
+            let end = std::cmp::min(buf.len(), off + 8 + size);
+            data = Some(&buf[off + 8..end]);
+            break;
+        }
+        off += 8 + size + (size & 1);
+    }
+    let d = data?;
+    if bits != 16 || rate == 0 { return None; }
+    if channels <= 1 { return Some((d.to_vec(), rate)); }
+    let frames = d.len() / 2 / channels as usize;
+    let mut mono = Vec::with_capacity(frames * 2);
+    for i in 0..frames {
+        let mut sum = 0i32;
+        for c in 0..channels as usize {
+            let pos = (i * channels as usize + c) * 2;
+            if pos + 1 < d.len() { sum += i16::from_le_bytes([d[pos], d[pos + 1]]) as i32; }
+        }
+        let v = (sum / channels as i32) as i16;
+        mono.extend_from_slice(&v.to_le_bytes());
+    }
+    Some((mono, rate))
+}
+
+// ---------------------------------------------------------------- обновления и медиа
+
+fn check_updates(app: Arc<App>) {
+    thread::spawn(move || {
+        let mut o = json!({});
+        if let Ok(r) = ureq::get("https://api.github.com/repos/lovereplit-bit/liry-code-releases/releases/latest")
+            .set("User-Agent", "Liry-Code").timeout(Duration::from_secs(20)).call() {
+            if let Ok(v) = r.into_json::<Value>() {
+                if let Some(assets) = v["assets"].as_array() {
+                    for a in assets {
+                        let name = a["name"].as_str().unwrap_or("");
+                        if name.starts_with("Liry-Code-PC-") && name.ends_with(".exe") {
+                            let ver = name.trim_start_matches("Liry-Code-PC-").split('-').next().unwrap_or("").to_string();
+                            o["app"] = json!({"name": ver, "file": name});
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+        if let Ok(r) = ureq::get("https://api.github.com/repos/anomalyco/opencode/releases?per_page=100")
+            .set("User-Agent", "Liry-Code").timeout(Duration::from_secs(20)).call() {
+            if let Ok(v) = r.into_json::<Value>() {
+                if let Some(arr) = v.as_array() {
+                    for it in arr {
+                        let tag = it["tag_name"].as_str().unwrap_or("");
+                        let pre = it["prerelease"].as_bool().unwrap_or(false);
+                        let draft = it["draft"].as_bool().unwrap_or(false);
+                        if !pre && !draft && tag.starts_with("v1.") { o["core"] = json!(tag); break; }
+                    }
+                }
+            }
+        }
+        app.emit("update", o);
+    });
+}
+
+fn cache_media(app: &Arc<App>, id: String, src: String, filename: String) {
+    let uid = app.uid();
+    let res = (|| -> Result<(Vec<u8>, String), String> {
+        let s = src.trim();
+        if let Some(rest) = s.strip_prefix("data:image/") {
+            let comma = rest.find(',').ok_or("Invalid data URL")?;
+            let meta = &rest[..comma];
+            let mime = meta.split(';').next().unwrap_or("image/png").to_string();
+            let data = base64::engine::general_purpose::STANDARD.decode(&rest[comma + 1..]).map_err(|e| e.to_string())?;
+            return Ok((data, mime));
+        }
+        if s.starts_with("http://") || s.starts_with("https://") {
+            let r = ureq::get(s).timeout(Duration::from_secs(30)).call().map_err(|e| e.to_string())?;
+            let ct = r.header("Content-Type").unwrap_or("image/png").split(';').next().unwrap_or("image/png").to_string();
+            let mut b: Vec<u8> = Vec::new();
+            r.into_reader().read_to_end(&mut b).map_err(|e| e.to_string())?;
+            return Ok((b, ct));
+        }
+        let f = app.resolve_any(&uid, s);
+        let b = fs::read(&f).map_err(|e| e.to_string())?;
+        let ext = f.extension().map(|x| x.to_string_lossy().to_lowercase()).unwrap_or_default();
+        let mime = match ext.as_str() { "jpg" | "jpeg" => "image/jpeg", "webp" => "image/webp", "gif" => "image/gif", "svg" => "image/svg+xml", _ => "image/png" }.to_string();
+        Ok((b, mime))
+    })();
+    let ev = match res {
+        Ok((bytes, mime)) => {
+            let dir = app.files_dir(&uid).join("media");
+            let _ = fs::create_dir_all(&dir);
+            let safe: String = filename.chars().map(|c| if c.is_ascii_alphanumeric() || c == '.' || c == '_' || c == '-' { c } else { '_' }).collect();
+            let ext = match mime.as_str() { "image/jpeg" => "jpg", "image/webp" => "webp", "image/gif" => "gif", "image/svg+xml" => "svg", _ => "png" };
+            let base = if safe.is_empty() { format!("image_{}", now_ms()) } else { safe };
+            let name = if base.contains('.') { base } else { format!("{}.{}", base, ext) };
+            let out = dir.join(&name);
+            match fs::write(&out, &bytes) {
+                Ok(_) => json!({"id": id, "ok": true, "path": out.to_string_lossy(), "name": name, "url": format!("/_media/?path={}", url_encode(&out.to_string_lossy()))}),
+                Err(e) => json!({"id": id, "ok": false, "error": e.to_string()}),
+            }
+        }
+        Err(e) => json!({"id": id, "ok": false, "error": e}),
+    };
+    app.emit("media_cached", ev);
+}
 
 // ---------------------------------------------------------------- предпросмотр
 
@@ -816,6 +1066,8 @@ fn main() {
                 subs: Mutex::new(Vec::new()),
                 rpc_key: Mutex::new(String::new()),
                 win: Mutex::new(None),
+                handle: Mutex::new(None),
+                tts: Mutex::new(TtsState { gen: 0, selected: "irina".into(), last_id: 0 }),
             });
 
             // локальный UI-сервер
@@ -832,6 +1084,7 @@ fn main() {
                 .min_inner_size(1024.0, 640.0)
                 .build()?;
             *st.win.lock().unwrap() = Some(win);
+            *st.handle.lock().unwrap() = Some(app.handle().clone());
 
             // фоновый watchdog: одно событие 'server' каждые 5с, пока ядро готово
             let st3 = st.clone();
@@ -878,10 +1131,17 @@ fn serve(app: Arc<App>, server: tiny_http::Server) {
                     // каналы LiryDesktop (win:maximize, tts:started, voice:pcm…)
                     let v: Value = serde_json::from_str(&body).unwrap_or(json!({}));
                     let ch = v["channel"].as_str().unwrap_or("");
-                    if ch == "win:maximize" || ch == "win:minimize" || ch == "win:close" {
-                        win_ctl(&app, ch);
-                    } else if ch == "voice:pcm" {
-                        // PCM микрофона — TODO: распознавание
+                    match ch {
+                        "win:maximize" | "win:minimize" | "win:close" => win_ctl(&app, ch),
+                        "tts:started" => {
+                            // рендерер начал воспроизведение фразы
+                            let gen = v["payload"]["gen"].as_u64().unwrap_or(0);
+                            let id = v["payload"]["id"].as_u64().unwrap_or(0);
+                            if app.tts.lock().unwrap().gen == gen { app.emit("tts_chunk", json!({"id": id})); }
+                        }
+                        "tts:done" => { app.emit("tts_level", json!({"level": 0.0})); app.emit("tts_state", json!({"state": "idle"})); }
+                        "voice:pcm" => {}
+                        _ => {}
                     }
                     let _ = req.respond(tiny_http::Response::from_string("{}"));
                 }
