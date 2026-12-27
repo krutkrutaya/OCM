@@ -1445,7 +1445,15 @@ fn main() {
 }
 
 fn serve(app: Arc<App>, server: tiny_http::Server) {
-    for mut req in server.incoming_requests() {
+    // поток на запрос: SSE /_events живёт долго и не должен блокировать статику
+    for req in server.incoming_requests() {
+        let app = app.clone();
+        thread::spawn(move || handle_req(app, req));
+    }
+}
+
+fn handle_req(app: Arc<App>, mut req: tiny_http::Request) {
+    {
         let url = req.url().to_string();
         let path = url.split('?').next().unwrap_or("/").to_string();
         let method = req.method().clone();
@@ -1492,7 +1500,7 @@ fn serve(app: Arc<App>, server: tiny_http::Server) {
                 }
                 _ => { let _ = req.respond(tiny_http::Response::from_string("not found").with_status_code(404)); }
             }
-            continue;
+            return;
         }
         // GET
         if path == "/_events" {
@@ -1505,11 +1513,11 @@ fn serve(app: Arc<App>, server: tiny_http::Server) {
                      tiny_http::Header::from_bytes(&b"Cache-Control"[..], &b"no-cache"[..]).unwrap()],
                 reader, None, None);
             let _ = req.respond(resp);
-            continue;
+            return;
         }
-        if path == "/_win/close" { win_ctl(&app, "win:close"); let _ = req.respond(tiny_http::Response::from_string("ok")); continue; }
-        if path == "/_win/max" { win_ctl(&app, "win:maximize"); let _ = req.respond(tiny_http::Response::from_string("ok")); continue; }
-        if path == "/_win/min" { win_ctl(&app, "win:minimize"); let _ = req.respond(tiny_http::Response::from_string("ok")); continue; }
+        if path == "/_win/close" { win_ctl(&app, "win:close"); let _ = req.respond(tiny_http::Response::from_string("ok")); return; }
+        if path == "/_win/max" { win_ctl(&app, "win:maximize"); let _ = req.respond(tiny_http::Response::from_string("ok")); return; }
+        if path == "/_win/min" { win_ctl(&app, "win:minimize"); let _ = req.respond(tiny_http::Response::from_string("ok")); return; }
         if let Some(resp) = serve_static(&app, &path, &url) {
             let _ = req.respond(resp);
         } else {
