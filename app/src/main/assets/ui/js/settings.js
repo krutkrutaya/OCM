@@ -74,7 +74,7 @@ O.openSettings=()=>{
   const modelName=S.model?S.model.modelID:O.tr('Not selected','Не выбрана');
   body.append(group(
     setRow('sun',O.tr('Appearance','Внешний вид'),themeName,()=>O.openThemes(),'тема оформление акцент цвет шрифт стекло'),
-    setRow('star','Лири',S.opts.anim===false?O.tr('Off','Откл'):O.tr('Animations','Анимации'),()=>O.openLirySettings(),'лири аватар анимации'),
+    setRow('star',O.tr('Liry','Лири'),S.opts.anim===false?O.tr('Off','Откл'):O.tr('Animations','Анимации'),()=>O.openLirySettings(),'лири аватар анимации'),
     setRow('globe',O.tr('Language','Язык'),curLang==='en'?'English':'Русский',()=>{
       // выбор языка списком с галочкой (раньше строка молча переключала «туда-обратно»)
       const pick=code=>{

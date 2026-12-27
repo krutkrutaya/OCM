@@ -109,69 +109,82 @@ O.browseDir=(start,cb)=>{let path=start||'/root';
   load()};
 
 // ---- контекстное меню модели (ПКМ / долгое нажатие): reasoning, видимость, лимиты ----
+// Меню обновляет свои чипы на месте и НЕ перерисовывает лист моделей (список обновится один раз при закрытии).
 function openModelCtx(x,cx,cy,after){
   const old=document.querySelector('.model-ctx');if(old)old.remove();
-  const close=()=>{const m=document.querySelector('.model-ctx');if(m)m.remove();document.removeEventListener('pointerdown',outside,true);document.removeEventListener('keydown',onKey,true)};
+  let dirty=false,closed=false;
+  const close=()=>{
+    if(closed)return;closed=true;
+    const m=document.querySelector('.model-ctx');if(m)m.remove();
+    document.removeEventListener('pointerdown',outside,true);document.removeEventListener('keydown',onKey,true);
+    if(dirty&&after)after();
+  };
   const outside=e=>{const m=document.querySelector('.model-ctx');if(m&&!m.contains(e.target))close()};
   const onKey=e=>{if(e.key==='Escape')close()};
-  const info=O.modelInfo(x.pid,x.mid)||{};
-  const capIn=(info.capabilities&&info.capabilities.input)||{};
-  const variants=info.variants||{};
-  const varKeys=Object.keys(variants).filter(k=>k!=='none'&&k!=='off');
-  const levels=varKeys.length?['off'].concat(varKeys):O.reasoningLevels;
+  const box=h('div',{class:'model-ctx'});
+  const body=h('div');
+  box.append(body);document.body.append(box);
+  const infoNow=()=>O.modelInfo(x.pid,x.mid)||{};
   const isActive=()=>S.model&&S.model.providerID===x.pid&&S.model.modelID===x.mid;
-  const curLvl=()=>{const v=isActive()?S.variant:null;return (!v||v==='none'||v==='off')?'off':v};
-  const cap=k=>Boolean(capIn[k]);
   const chip=(label,on,fn)=>h('button',{type:'button',class:'preset-chip'+(on?' on':''),onclick:fn},label);
-  const reopen=()=>{close();if(after)after();setTimeout(()=>openModelCtx(x,cx,cy,after),30)};
   const section=(title,node,hint)=>h('div',{class:'model-ctx-sec'},h('div',{class:'model-ctx-h'},title),node,hint?h('div',{class:'model-ctx-hint'},hint):null);
-
-  // 1) reasoning level: показываем реально доступные у модели/провайдера варианты
-  const rChips=h('div',{class:'model-ctx-chips'},levels.map(l=>chip(O.variantLabel(l),isActive()&&curLvl()===l,async()=>{
-    const ok=await O.ensureReasoningLevel(x.pid,x.mid,l);
-    if(ok)reopen();
-  })));
-
-  // 2) что видит модель: картинки / видео / документы / аудио (кроме текста)
-  const TOGGLES=[['image',O.tr('Images','Картинки')],['video',O.tr('Video','Видео')],['pdf',O.tr('Documents','Документы')],['audio',O.tr('Audio','Аудио')]];
-  const vChips=h('div',{class:'model-ctx-chips'},TOGGLES.map(([k,label])=>chip(label,cap(k),async()=>{
-    const next={text:true,image:cap('image'),video:cap('video'),pdf:cap('pdf'),audio:cap('audio')};
-    next[k]=!next[k];
-    const arr=['text'];if(next.image)arr.push('image');if(next.video)arr.push('video');if(next.pdf)arr.push('pdf');if(next.audio)arr.push('audio');
-    try{await O.patchModelConfig(x.pid,x.mid,{attachment:arr.length>1,modalities:{input:arr,output:['text']}});reopen()}
-    catch(e){O.toast&&O.toast((e&&e.message)||String(e),2500)}
-  })));
-
-  // 3) контекст и выходные токены (если прозвон определил криво)
-  const lim=info.limit||{};
-  const inpStyle={width:'100%',minWidth:'0',padding:'7px 9px',borderRadius:'10px',border:'1px solid var(--line)',background:'var(--bg2)',color:'var(--fg)',fontSize:'12.5px'};
-  const ctxInp=h('input',{type:'number',class:'mono',value:String(lim.context||''),placeholder:'128000',style:inpStyle});
-  const outInp=h('input',{type:'number',class:'mono',value:String(lim.output||''),placeholder:'8192',style:inpStyle});
-  const saveLim=async()=>{
-    const c=parseInt(ctxInp.value,10)||0,o2=parseInt(outInp.value,10)||0;
-    if(c<1000||o2<128){O.toast&&O.toast(O.tr('Context ≥ 1000 and output ≥ 128','Контекст ≥ 1000 и выход ≥ 128'),2200);return}
-    try{
-      await O.patchModelConfig(x.pid,x.mid,{limit:Object.assign({},lim,{context:c,output:o2})});
-      O.toast&&O.toast(O.tr('Model limits saved','Лимиты модели сохранены'),1600);
-      reopen();
-    }catch(e){O.toast&&O.toast((e&&e.message)||String(e),2500)}
-  };
-  const lblStyle={display:'flex',flexDirection:'column',gap:'3px',fontSize:'10.5px',color:'var(--mut)',textTransform:'uppercase',letterSpacing:'.06em'};
-  const limRow=h('div',{style:{display:'grid',gridTemplateColumns:'1fr 1fr auto',gap:'6px',alignItems:'end'}},
-    h('label',{style:lblStyle},O.tr('Context','Контекст'),ctxInp),
-    h('label',{style:lblStyle},O.tr('Output','Выход'),outInp),
-    h('button',{type:'button',class:'btn sm pri',onclick:saveLim},O.tr('Save','Сохранить')));
-
-  const box=h('div',{class:'model-ctx'},
-    h('div',{class:'model-ctx-title'},h('b',null,x.name||x.mid),h('span',null,x.pname||x.pid)),
-    section(O.tr('Reasoning level','Уровень рассуждений'),rChips,
-      varKeys.length?null:O.tr('Variants will be added to the model config (reasoningEffort).','Варианты будут дописаны в конфиг модели (reasoningEffort).')),
-    section(O.tr('What the model can see','Что видит модель'),vChips),
-    section(O.tr('Tokens','Токены'),limRow));
-  document.body.append(box);
-  const w=box.offsetWidth,h0=box.offsetHeight;
-  box.style.left=Math.max(8,Math.min(cx,innerWidth-w-8))+'px';
-  box.style.top=Math.max(8,Math.min(cy,innerHeight-h0-8))+'px';
+  const withHold=async fn=>{O._holdModelsDraw=(O._holdModelsDraw||0)+1;try{return await fn()}finally{O._holdModelsDraw=Math.max(0,(O._holdModelsDraw||1)-1)}};
+  function place(){
+    const w=box.offsetWidth,h0=box.offsetHeight;
+    box.style.left=Math.max(8,Math.min(cx,innerWidth-w-8))+'px';
+    box.style.top=Math.max(8,Math.min(cy,innerHeight-h0-8))+'px';
+  }
+  function renderBody(){
+    const info=infoNow();
+    const capIn=(info.capabilities&&info.capabilities.input)||{};
+    const variants=info.variants||{};
+    const varKeys=Object.keys(variants).filter(k=>k!=='none'&&k!=='off');
+    const levels=varKeys.length?['off'].concat(varKeys):O.reasoningLevels;
+    const curLvl=()=>{const v=isActive()?S.variant:null;return (!v||v==='none'||v==='off')?'off':v};
+    // 1) reasoning level
+    const rChips=h('div',{class:'model-ctx-chips'},levels.map(l=>chip(O.variantLabel(l),isActive()&&curLvl()===l,async()=>{
+      await withHold(()=>O.ensureReasoningLevel(x.pid,x.mid,l));
+      dirty=true;renderBody();
+    })));
+    // 2) что видит модель
+    const TOGGLES=[['image',O.tr('Images','Картинки')],['video',O.tr('Video','Видео')],['pdf',O.tr('Documents','Документы')],['audio',O.tr('Audio','Аудио')]];
+    const vChips=h('div',{class:'model-ctx-chips'},TOGGLES.map(([k,label])=>chip(label,!!capIn[k],async()=>{
+      const next={text:true,image:!!capIn.image,video:!!capIn.video,pdf:!!capIn.pdf,audio:!!capIn.audio};
+      next[k]=!next[k];
+      const arr=['text'];if(next.image)arr.push('image');if(next.video)arr.push('video');if(next.pdf)arr.push('pdf');if(next.audio)arr.push('audio');
+      try{await withHold(()=>O.patchModelConfig(x.pid,x.mid,{attachment:arr.length>1,modalities:{input:arr,output:['text']}}));dirty=true;renderBody()}
+      catch(e){O.toast&&O.toast((e&&e.message)||String(e),2500)}
+    })));
+    // 3) контекст и выходные токены
+    const lim=info.limit||{};
+    const inpStyle={width:'100%',minWidth:'0',padding:'7px 9px',borderRadius:'10px',border:'1px solid var(--line)',background:'var(--bg2)',color:'var(--fg)',fontSize:'12.5px'};
+    const ctxInp=h('input',{type:'number',class:'mono',value:String(lim.context||''),placeholder:'128000',style:inpStyle});
+    const outInp=h('input',{type:'number',class:'mono',value:String(lim.output||''),placeholder:'8192',style:inpStyle});
+    const saveLim=async()=>{
+      const c=parseInt(ctxInp.value,10)||0,o2=parseInt(outInp.value,10)||0;
+      if(c<1000||o2<128){O.toast&&O.toast(O.tr('Context ≥ 1000 and output ≥ 128','Контекст ≥ 1000 и выход ≥ 128'),2200);return}
+      try{
+        await withHold(()=>O.patchModelConfig(x.pid,x.mid,{limit:Object.assign({},lim,{context:c,output:o2})}));
+        dirty=true;
+        O.toast&&O.toast(O.tr('Model limits saved','Лимиты модели сохранены'),1600);
+        renderBody();
+      }catch(e){O.toast&&O.toast((e&&e.message)||String(e),2500)}
+    };
+    const lblStyle={display:'flex',flexDirection:'column',gap:'3px',fontSize:'10.5px',color:'var(--mut)',textTransform:'uppercase',letterSpacing:'.06em'};
+    const limRow=h('div',{style:{display:'grid',gridTemplateColumns:'1fr 1fr auto',gap:'6px',alignItems:'end'}},
+      h('label',{style:lblStyle},O.tr('Context','Контекст'),ctxInp),
+      h('label',{style:lblStyle},O.tr('Output','Выход'),outInp),
+      h('button',{type:'button',class:'btn sm pri',onclick:saveLim},O.tr('Save','Сохранить')));
+    body.textContent='';
+    body.append(
+      h('div',{class:'model-ctx-title'},h('b',null,x.name||x.mid),h('span',null,x.pname||x.pid)),
+      section(O.tr('Reasoning level','Уровень рассуждений'),rChips,
+        varKeys.length?null:O.tr('Variants will be added to the model config (reasoningEffort).','Варианты будут дописаны в конфиг модели (reasoningEffort).')),
+      section(O.tr('What the model can see','Что видит модель'),vChips),
+      section(O.tr('Tokens','Токены'),limRow));
+    place();
+  }
+  renderBody();
   setTimeout(()=>{document.addEventListener('pointerdown',outside,true);document.addEventListener('keydown',onKey,true);box.classList.add('on')},0);
 }
 
@@ -222,6 +235,7 @@ O.openModels=()=>{
   s.box.classList.add('model-sheet');
 
   function draw(){
+    const keepScroll=s.body?s.body.scrollTop:0;
     listEl.textContent='';
     const all=O.allModels().filter(O.modelOnline);
     if(!all.length){
@@ -306,9 +320,10 @@ O.openModels=()=>{
       groupCard.append(row);
     });
     listEl.append(groupCard);
+    if(s.body)s.body.scrollTop=keepScroll;
   }
   draw();
-  bus.on('meta',()=>{if(s.root.isConnected)draw()});
+  bus.on('meta',()=>{if(!O._holdModelsDraw&&s.root.isConnected)draw()});
 };
 
 O.openAllModelsCatalog=()=>O.openModels();
@@ -325,25 +340,25 @@ O.openAgents=()=>{const ags=O.primaryAgents().filter(a=>a.name!=='liry-local'&&a
 // ---- connect providers (/connect) ----
 const POP=['opencode','anthropic','openai','github-copilot','google','openrouter','xai','deepseek','groq','mistral','together','fireworks','cerebras','nvidia','huggingface'];
 O.openConnect=async()=>{
-  const body=h('div',null,h('div',{class:'mut'},'Загрузка...'));const s=O.sheet('Подключить провайдера',body,{full:true});
+  const body=h('div',null,h('div',{class:'mut'},O.tr('Loading...','Загрузка...')));const s=O.sheet(O.tr('Connect a provider','Подключить провайдера'),body,{full:true});
   let all=[],conn=new Set(),auth={};
   try{const r=await api('GET','/provider');all=(r.all||[]).filter(p=>p.id!=='opencode-go');conn=new Set(r.connected||[]);try{auth=await api('GET','/provider/auth')}catch{}}catch(e){body.textContent=e.message;return}
   const name=p=>p.id==='opencode'?'Zen':(p.name||p.id);
-  const q=search('Поиск провайдеров',()=>draw()),list=h('div');
+  const q=search(O.tr('Search providers','Поиск провайдеров'),()=>draw()),list=h('div');
   const draw=()=>{list.textContent='';const f=q.value.toLowerCase();
     const sorted=[...all].sort((a,b)=>{const ca=conn.has(a.id)?0:1,cb=conn.has(b.id)?0:1;if(ca!==cb)return ca-cb;const pa=POP.indexOf(a.id),pb=POP.indexOf(b.id);return(pa<0?99:pa)-(pb<0?99:pb)||name(a).localeCompare(name(b))});
-    sorted.filter(p=>!f||(name(p)+p.id).toLowerCase().includes(f)).forEach(p=>list.append(O.listRow('cloud',name(p),p.id==='opencode'?'Бесплатные модели без ключа — добавьте ключ Zen для платных':p.id,conn.has(p.id)?O.icon('check','ok'):null,()=>pick(p))))};
+    sorted.filter(p=>!f||(name(p)+p.id).toLowerCase().includes(f)).forEach(p=>list.append(O.listRow('cloud',name(p),p.id==='opencode'?O.tr('Free models without a key — add a Zen key for paid ones','Бесплатные модели без ключа — добавьте ключ Zen для платных'):p.id,conn.has(p.id)?O.icon('check','ok'):null,()=>pick(p))))};
   body.textContent='';
   body.append(h('button',{class:'btn wide',style:{margin:'8px 0'},onclick:()=>O.openCustomProvider(s)},O.icon('cpu'),O.tr('Custom provider / Probe models','Свой провайдер / Прозвон моделей')));
   body.append(q,list);draw();
-  const after=async()=>{try{await api('POST','/instance/dispose',null)}catch{}await O.loadMeta();O.toast('Подключено');s.close()};
-  const pick=p=>{const ms=(auth[p.id]||[]).map((m,i)=>({m,i})).filter(x=>p.id!=='opencode'||x.m.type!=='oauth');if(!ms.length)ms.push({m:{type:'api',label:'API-ключ'},i:0});
+  const after=async()=>{try{await api('POST','/instance/dispose',null)}catch{}await O.loadMeta();O.toast(O.tr('Connected','Подключено'));s.close()};
+  const pick=p=>{const ms=(auth[p.id]||[]).map((m,i)=>({m,i})).filter(x=>p.id!=='opencode'||x.m.type!=='oauth');if(!ms.length)ms.push({m:{type:'api',label:O.tr('API key','API-ключ')},i:0});
     const go=x=>x.m.type==='oauth'?oauth(p,x):keyForm(p);
     if(ms.length===1&&!conn.has(p.id))return go(ms[0]);
     O.actions(name(p),[...ms.map(x=>({label:x.m.label||(x.m.type==='oauth'?'Войти':'API-ключ'),icon:x.m.type==='oauth'?'user':'key',fn:()=>go(x)})),
-      conn.has(p.id)?{label:'Отключить',icon:'trash',danger:true,fn:()=>disconnect(p)}:null])};
-  const keyForm=p=>{const inp=h('input',{type:'password',placeholder:'Вставьте API-ключ',autocapitalize:'off',autocorrect:'off'});
-    const sh=O.sheet(name(p),h('div',null,h('div',{class:'field'},h('label',null,'API-ключ'),inp),
+      conn.has(p.id)?{label:O.tr('Disconnect','Отключить'),icon:'trash',danger:true,fn:()=>disconnect(p)}:null])};
+  const keyForm=p=>{const inp=h('input',{type:'password',placeholder:O.tr('Paste the API key','Вставьте API-ключ'),autocapitalize:'off',autocorrect:'off'});
+    const sh=O.sheet(name(p),h('div',null,h('div',{class:'field'},h('label',null,O.tr('API key','API-ключ')),inp),
       p.id==='opencode'?h('div',{class:'note',style:{margin:'8px 0'}},'Бесплатные модели Zen работают и без ключа.'):null,
       h('button',{class:'btn pri wide',onclick:async()=>{
         const key=inp.value.trim();if(!key)return;
@@ -362,8 +377,8 @@ O.openConnect=async()=>{
           }catch(_){}
           sh.close();after();
         }catch(e){O.toast(e.message)}
-      }},'Сохранить')))};
-  const oauth=async(p,x)=>{const view=h('div',null,h('div',{class:'mut'},'Подготовка...'));const sh=O.sheet(name(p),view);
+      }},O.tr('Save','Сохранить'))))};
+  const oauth=async(p,x)=>{const view=h('div',null,h('div',{class:'mut'},O.tr('Preparing...','Подготовка...')));const sh=O.sheet(name(p),view);
     try{const r=await api('POST','/provider/'+p.id+'/oauth/authorize',{method:x.i});view.textContent='';
       view.append(h('div',null,r.instructions||'Откройте ссылку и подтвердите доступ.'),h('div',{style:{display:'flex',gap:'8px',margin:'12px 0'}},
         h('button',{class:'btn pri grow',onclick:()=>O.openUrl(r.url)},O.icon('ext'),'Открыть ссылку'),h('button',{class:'btn',onclick:()=>O.native.copy(r.url)},O.icon('copy'))));

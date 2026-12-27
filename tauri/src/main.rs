@@ -28,6 +28,14 @@ fn b64(data: &[u8]) -> String {
 }
 
 /// Рекурсивное копирование каталога (миграция данных ядра из рабочей папки в state/).
+/// Убивает осиротевшие ядра opencode от прошлых запусков Liry Code (после принудительного
+/// закрытия приложения они остаются жить и держат файлы в /root — мешают миграции и уборке).
+fn kill_stale_cores() {
+    let ps = "Get-CimInstance Win32_Process -Filter \"Name='opencode.exe'\" | Where-Object { $_.ExecutablePath -like '*Liry Code*' -or $_.CommandLine -like '*Liry Code*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }";
+    let _ = quiet("powershell").args(["-NoProfile", "-NonInteractive", "-Command", ps])
+        .stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).status();
+}
+
 fn copy_dir_all(src: &Path, dst: &Path) -> std::io::Result<()> {
     fs::create_dir_all(dst)?;
     for entry in fs::read_dir(src)? {
@@ -250,6 +258,7 @@ fn start_server(app: Arc<App>, uid: String) {
         c.ready = false;
     }
     thread::spawn(move || {
+        kill_stale_cores();
         let mut attempt = 0;
         while attempt < 4 {
             stop_active_server(&app);
@@ -2106,11 +2115,9 @@ fn asr_result_text(api: &SherpaApi, rec: *mut c_void, stream: *mut c_void) -> St
     }
 }
 
-fn asr_start(app: &Arc<App>, lang: &str) {
-    if lang.to_ascii_lowercase().starts_with("en") {
-        app.emit("voice_error", json!({"message": "Голосовой ввод: пока подключена только русская модель распознавания"}));
-        return;
-    }
+fn asr_start(app: &Arc<App>, _lang: &str) {
+    // распознаём любой язык одной офлайн-моделью (ru-vosk): раньше при английском
+    // интерфейсе мост просто отказывал — поэтому «говорю привет и ничего»
     let mut st = app.asr.lock().unwrap_or_else(|e| e.into_inner());
     if let Err(e) = asr_ensure_engine(&mut st) {
         drop(st);

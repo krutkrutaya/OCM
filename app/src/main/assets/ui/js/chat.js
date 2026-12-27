@@ -5,6 +5,15 @@ const onDevice=()=>S.model&&S.model.providerID==='liry-device';
 const nickPrompt=()=>{const n=O.nick?O.nick():'';return n?'The user\'s name is '+JSON.stringify(n)+'. Address them by this name naturally, especially in greetings and when you finish a task; do not repeat it in every sentence.':''};
 const sendAgent=()=>O.voiceChatActive&&S.agent==='build'&&!onDevice()&&S.agents.some(a=>a.name==='liry-voice')?'liry-voice':onDevice()&&S.agent==='build'&&S.agents.some(a=>a.name==='liry-local')?'liry-local':S.agent;
 const selfCheck=()=>!O.voiceChatActive&&O.store.get('selfCheck',true)&&S.agent==='build'?'Self-check is on: after finishing a task that changed files, test the result yourself, fix the bugs you find, then make one round of improvements within the scope of the request before answering.':'';
+// ---- fast / persistent режимы (переключатели в поповере reasoning) ----
+const FAST_SYS='FAST MODE: the user enabled fast mode. Think briefly and act quickly: skip long deliberation, give concise answers and code, use fewer tool calls and finish the task as fast as possible while keeping the result correct.';
+const PERSIST_SYS='PERSISTENT MODE: you are a long-running autonomous engineer. Never consider the work finished. After every change, inspect the project for remaining bugs, TODOs, missing tests, edge cases and improvements, fix them and continue. Do not stop after the first result and do not ask the user what to do next - keep improving the project autonomously and just briefly report what you did.';
+const PERSIST_CONTINUE='[persistent] Продолжай работу над проектом: проверь текущее состояние, найди следующую проблему или улучшение, сделай его и кратко отчитайся. Не задавай вопросов и не останавливайся.';
+function applyModes(){
+  const fast=!!O.store.get('pcFast',false),persist=!!O.store.get('pcPersist',false);
+  document.documentElement.dataset.pcFast=fast?'1':'0';
+  document.documentElement.dataset.pcPersist=persist?'1':'0';
+}
 const msgEls=new Map(),partEls=new Map(),open=new Set(),timers=new Map();
 let effortTxt=null,effortBtn=null,effortPop=null;
 let atts=[],pathAtts=[],mentions=[],stick=true,revKey='',trail=[],lastModelKey='',wdNudges=0,attSeq=0;
@@ -87,6 +96,31 @@ O.chatInit=root=>{
   comp=h('div',{id:'composer'},popEl,h('div',{class:'cbox'},nokeyEl,attsEl,ta,cbarRow),fileIn);
   const wrap=h('div',{class:'chat-msgs-wrap',style:{position:'relative',flex:1,minHeight:0,display:'flex',flexDirection:'column'}},msgsEl,jumpEl);
   root.append(wrap,revEl,todoEl,statusEl,dockEl,comp);
+  // ---- TPS-подсказка при наведении на сообщение: токены/сек и время работы Лири ----
+  const tpsTip=h('div',{class:'msg-tps-tip'});
+  document.body.append(tpsTip);
+  let tpsEl=null,tpsMsg=null;
+  const hideTps=()=>{tpsTip.classList.remove('on');tpsEl=null;tpsMsg=null};
+  msgsEl.addEventListener('mousemove',e=>{
+    const el=e.target&&e.target.closest?e.target.closest('.msg'):null;
+    if(!el){hideTps();return}
+    if(el!==tpsEl){tpsEl=el;tpsMsg=null;
+      const id=el.dataset.id;const m=O.visibleMsgs(S.sid).find(x=>x.info&&x.info.id===id);
+      if(!m||m.info.role!=='assistant'||!m.info.time||!m.info.time.completed||!m.info.time.created){hideTps();return}
+      const dur=(m.info.time.completed-m.info.time.created)/1000;
+      const tok=(m.info.tokens&&(m.info.tokens.output||0))||0;
+      if(dur<0.2||tok<=0){hideTps();return}
+      tpsMsg={tps:tok/dur,dur,tok};
+      tpsTip.textContent=(tok/dur).toFixed(1)+' tok/s · '+dur.toFixed(1)+' '+O.tr('s','с')+' · '+O.fmtK(tok)+' tok';
+      tpsTip.classList.add('on');
+    }
+    if(tpsMsg){
+      const w=tpsTip.offsetWidth,h0=tpsTip.offsetHeight;
+      tpsTip.style.left=Math.max(8,Math.min(e.clientX+14,innerWidth-w-8))+'px';
+      tpsTip.style.top=Math.max(8,Math.min(e.clientY+18,innerHeight-h0-8))+'px';
+    }
+  });
+  msgsEl.addEventListener('mouseleave',hideTps);
   // ---- ползунок reasoning effort (в стиле Codex): перетаскивание/клик по шкале, реально меняет variant ----
   const effortOut=e=>{if(effortPop&&!effortPop.contains(e.target)&&!effortBtn.contains(e.target))closeEffortPop()};
   function closeEffortPop(){if(effortPop){const p=effortPop;effortPop=null;p.classList.remove('on');setTimeout(()=>{try{p.remove()}catch(_){}},180);document.removeEventListener('pointerdown',effortOut,true);effortBtn.classList.remove('on')}}
@@ -108,8 +142,16 @@ O.chatInit=root=>{
     const headVal=h('b',null,O.variantLabel(levels[cur]));
     const labels=h('div',{class:'effort-labels'},levels.map((l,i)=>h('button',{type:'button',onclick:()=>applyEffort(i,true)},O.variantLabel(l))));
     const track=h('div',{class:'effort-track',role:'slider','aria-valuemin':'0','aria-valuemax':String(n-1),'aria-valuenow':String(cur)},rail,fill,...dots,thumb);
+    const mkSw=(key,title,desc)=>{
+      const chk=h('input',{type:'checkbox',onchange:()=>{O.store.set(key,chk.checked);applyModes();if(O.toast)O.toast(title+(chk.checked?' ✓':''),1100)}});
+      chk.checked=!!O.store.get(key,false);
+      return h('label',{class:'effort-sw'},h('span',{class:'effort-sw-t'},title,desc?h('i',null,desc):null),h('span',{class:'sw'},chk,h('s')));
+    };
+    const swWrap=h('div',{class:'effort-switches'},
+      mkSw('pcFast',O.tr('Fast','Быстро'),O.tr('Think less, answer faster','Думает меньше, отвечает быстрее')),
+      mkSw('pcPersist',O.tr('Persistent','Постоянный режим'),O.tr('Never stops, keeps improving the project','Не останавливается и постоянно улучшает проект')));
     const pop=h('div',{class:'effort-pop'},
-      h('div',{class:'effort-head'},h('span',null,O.tr('Reasoning effort','Уровень рассуждений')),headVal),track,labels);
+      h('div',{class:'effort-head'},h('span',null,O.tr('Reasoning effort','Уровень рассуждений')),headVal),track,labels,swWrap);
     document.body.append(pop);effortPop=pop;effortBtn.classList.add('on');
     const paint=i=>{cur=i;fill.style.width=pos(i)+'%';thumb.style.left=pos(i)+'%';headVal.textContent=O.variantLabel(levels[i]);
       labels.querySelectorAll('button').forEach((b,k)=>b.classList.toggle('on',k===i));
@@ -140,6 +182,25 @@ O.chatInit=root=>{
   bus.on('open',()=>{renderAll();if(pending)showPending()});
   // отправить готовый ответ из кнопки-предложения, не трогая набранный черновик
   O.sendQuick=text=>{if(busy()||pending){O.toast('Подождите, Лири ещё отвечает');return false}const draft=ta.value;ta.value=text;onSend();ta.value=draft;onInput();return true};
+  // persistent: как только агент закончил ход — через 15с сами шлём следующий импульс «продолжай»
+  applyModes();
+  let persistTimer=null,wasBusy=false;
+  const scheduleContinue=()=>{
+    if(persistTimer||!O.store.get('pcPersist',false))return;
+    persistTimer=setTimeout(()=>{
+      persistTimer=null;
+      if(!O.store.get('pcPersist',false)||!S.sid||!S.up||pending)return;
+      const st=S.status[S.sid];if(st&&st.type&&st.type!=='idle')return;
+      const draft=ta.value;ta.value=PERSIST_CONTINUE;try{onSend({auto:true});}catch(e){}ta.value=draft;onInput();
+    },15000);
+  };
+  bus.on('status',sid=>{
+    if(sid!==S.sid)return;
+    const st=S.status[sid];const isBusy=!!st&&!!st.type&&st.type!=='idle';
+    if(isBusy)wasBusy=true;
+    else if(wasBusy){wasBusy=false;scheduleContinue()}
+  });
+  setInterval(()=>{if(!O.store.get('pcPersist',false)&&persistTimer){clearTimeout(persistTimer);persistTimer=null}},3000);
   O.chatBar&&setTimeout(O.chatBar,0);
   bus.on('msg',(sid,m)=>{if(sid!==S.sid)return;if(!m){renderAll();return;}const was=stick;ensureMsg(m);if(was)scrollEnd()});
   bus.on('part',(sid,m)=>{if(sid!==S.sid)return;const was=stick;ensureMsg(m);if(busy()||statusEl._k)renderStatus();if(was)scrollEnd()});
@@ -247,22 +308,22 @@ function showEmpty(){
   rotateIdeas(cards)}
 // идеи проектов на главном: раз в 15 секунд карточки мигают и предлагают другое
 const IDEAS=[
-  ['plus','Новый проект','С идеи','Создай новый проект: '],
-  ['bug','Найти ошибки','Проверить и починить','Проверь проект, найди ошибки и исправь их'],
-  ['globe','Сделать сайт','С предпросмотром','Сделай сайт: '],
-  ['bulb','Объяснить','Как всё устроено','Объясни, как устроен этот проект'],
-  ['cube','Игра «Змейка»','Играть на телефоне','Сделай игру «Змейка» с управлением свайпами и покажи предпросмотр'],
-  ['chat','Telegram-бот','Отвечает сам','Сделай Telegram-бота: '],
-  ['code','Калькулятор','Красивый и быстрый','Сделай красивый калькулятор как веб-приложение и покажи предпросмотр'],
-  ['cloud','Погода','Прогноз на неделю','Сделай приложение погоды с прогнозом на неделю и покажи предпросмотр'],
-  ['check','Трекер привычек','Каждый день','Сделай трекер привычек с отметками по дням и покажи предпросмотр'],
-  ['palette','Портфолио','Сайт о себе','Сделай сайт-портфолио обо мне. Сначала спроси, что в нём показать'],
-  ['list','Заметки','С поиском','Сделай приложение заметок с поиском и покажи предпросмотр'],
-  ['zap','Платформер','Маленькая игра','Сделай 2D-платформер на canvas с сенсорным управлением и покажи предпросмотр'],
-  ['flask','Викторина','Проверить себя','Сделай викторину на тему: '],
-  ['image','Галерея','Фото красиво','Сделай галерею для моих фото с плавным просмотром'],
-  ['terminal','Скрипт-помощник','Убрать рутину','Напиши скрипт, который делает за меня: '],
-  ['shield','Генератор паролей','Надёжные пароли','Сделай генератор паролей и покажи предпросмотр']
+  ['plus',O.tr('New project','Новый проект'),O.tr('From an idea','С идеи'),O.tr('Create a new project: ','Создай новый проект: ')],
+  ['bug',O.tr('Find bugs','Найти ошибки'),O.tr('Check and fix','Проверить и починить'),O.tr('Check the project, find bugs and fix them','Проверь проект, найди ошибки и исправь их')],
+  ['globe',O.tr('Build a website','Сделать сайт'),O.tr('With a preview','С предпросмотром'),O.tr('Build a website: ','Сделай сайт: ')],
+  ['bulb',O.tr('Explain','Объяснить'),O.tr('How it works','Как всё устроено'),O.tr('Explain how this project works','Объясни, как устроен этот проект')],
+  ['cube',O.tr('Snake game','Игра «Змейка»'),O.tr('Play on your phone','Играть на телефоне'),O.tr('Build a Snake game with swipe controls and show a preview','Сделай игру «Змейка» с управлением свайпами и покажи предпросмотр')],
+  ['chat',O.tr('Telegram bot','Telegram-бот'),O.tr('Answers by itself','Отвечает сам'),O.tr('Build a Telegram bot: ','Сделай Telegram-бота: ')],
+  ['code',O.tr('Calculator','Калькулятор'),O.tr('Fast and beautiful','Красивый и быстрый'),O.tr('Build a beautiful calculator as a web app and show a preview','Сделай красивый калькулятор как веб-приложение и покажи предпросмотр')],
+  ['cloud',O.tr('Weather','Погода'),O.tr('Week forecast','Прогноз на неделю'),O.tr('Build a weather app with a week forecast and show a preview','Сделай приложение погоды с прогнозом на неделю и покажи предпросмотр')],
+  ['check',O.tr('Habit tracker','Трекер привычек'),O.tr('Every day','Каждый день'),O.tr('Build a habit tracker with daily marks and show a preview','Сделай трекер привычек с отметками по дням и покажи предпросмотр')],
+  ['palette',O.tr('Portfolio','Портфолио'),O.tr('About me site','Сайт о себе'),O.tr('Build a portfolio site about me. First ask what to show in it','Сделай сайт-портфолио обо мне. Сначала спроси, что в нём показать')],
+  ['list',O.tr('Notes','Заметки'),O.tr('With search','С поиском'),O.tr('Build a notes app with search and show a preview','Сделай приложение заметок с поиском и покажи предпросмотр')],
+  ['zap',O.tr('Platformer','Платформер'),O.tr('Small game','Маленькая игра'),O.tr('Build a 2D canvas platformer with touch controls and show a preview','Сделай 2D-платформер на canvas с сенсорным управлением и покажи предпросмотр')],
+  ['flask',O.tr('Quiz','Викторина'),O.tr('Test yourself','Проверить себя'),O.tr('Build a quiz about: ','Сделай викторину на тему: ')],
+  ['image',O.tr('Gallery','Галерея'),O.tr('Photos look great','Фото красиво'),O.tr('Build a gallery for my photos with smooth viewing','Сделай галерею для моих фото с плавным просмотром')],
+  ['terminal',O.tr('Helper script','Скрипт-помощник'),O.tr('Less routine','Убрать рутину'),O.tr('Write a script that does this for me: ','Напиши скрипт, который делает за меня: ')],
+  ['shield',O.tr('Password generator','Генератор паролей'),O.tr('Strong passwords','Надёжные пароли'),O.tr('Build a password generator and show a preview','Сделай генератор паролей и покажи предпросмотр')]
 ];
 function paintIdea(card,idea){card._idea=idea;card.textContent='';card.append(h('span',{class:'hub-ic'},O.icon(idea[0])),h('b',null,idea[1]),h('span',null,idea[2]))}
 let ideaTimer=null,ideaAt=4;
@@ -290,7 +351,7 @@ function buildMsg(m){
   const el=h('div',{class:'msg '+m.info.role,'data-id':m.info.id},h('div',{class:'m-body'}),h('div',{class:'m-meta'}));
   // нажатие или долгое нажатие на сообщение открывает меню с реакциями
   const skip='a,button,summary,input,textarea,pre,img,video,.codeblock,.st-line,.ocm-media-card,.m-meta,.lc-viz,.lc-choices,.att-grid,.ig-card,.ig-prompt';
-  const tap=e=>{if(e.target.closest(skip)||(getSelection&&String(getSelection()).length))return;e.preventDefault();msgActions(m)};
+  const tap=e=>{if(e.target.closest(skip)||(getSelection&&String(getSelection()).length))return;e.preventDefault();msgActions(m,null,{x:e.clientX,y:e.clientY})};
   el.addEventListener('click',tap);el.addEventListener('contextmenu',tap);
   // ПКМ (долгое нажатие) по картинке/вложению: скачать, скопировать, отредактировать + действия сообщения
   el.addEventListener('contextmenu',e=>{
@@ -558,12 +619,12 @@ function statusInfo(turn){
   if(live){
     const running=[...tools].reverse().find(p=>p.state&&(p.state.status==='running'||p.state.status==='pending'));
     if(running){
-      if(isPhotoView(running))return{live:true,label:'Смотрю фото',detail:O.basename(toolPath(running)),kind:'run'};
+      if(isPhotoView(running))return{live:true,label:O.tr('Viewing the photo','Смотрю фото'),detail:O.basename(toolPath(running)),kind:'run'};
       const a=classify(running),t=toolMeta(running);
-      return{live:true,label:(a&&a.label)||'Работаю',detail:String(t.s||'').slice(0,60),kind:'run'}}
+      return{live:true,label:(a&&O.tr(a.labelEn,a.label))||O.tr('Working','Работаю'),detail:String(t.s||'').slice(0,60),kind:'run'}}
     const lp=lastM.parts[lastM.parts.length-1];
-    if(lp&&lp.type==='text')return{live:true,label:'Пишу ответ',detail:'',kind:'run'};
-    return{live:true,label:'Думаю',detail:'',kind:'run',think:true}}
+    if(lp&&lp.type==='text')return{live:true,label:O.tr('Writing a reply','Пишу ответ'),detail:'',kind:'run'};
+    return{live:true,label:O.tr('Thinking','Думаю'),detail:'',kind:'run',think:true}}
   if(!tools.length)return null;
   const last=tools[tools.length-1];
   const ts=[...tools].reverse().find(p=>p.tool==='bash'&&TEST_RE.test(String((p.state&&p.state.input&&p.state.input.command)||'')));
@@ -572,10 +633,10 @@ function statusInfo(turn){
   const changed=diff.found&&(diff.added||diff.deleted),photos=tools.filter(isPhotoView).length;
   const a=classify(last);
   let label=(a&&DONE_LABEL[a.activity])||'Готово',kind='ok',detail='';
-  if(ts){const md=(ts.state&&ts.state.metadata)||{};const bad=(md.exit!=null&&md.exit!==0)||(ts.state&&ts.state.status==='error');label=bad?'Тесты не прошли':'Тесты прошли';kind=bad?'err':'ok'}
-  else if(last.state&&last.state.status==='error'){label='Ошибка';kind='err'}
+  if(ts){const md=(ts.state&&ts.state.metadata)||{};const bad=(md.exit!=null&&md.exit!==0)||(ts.state&&ts.state.status==='error');label=bad?O.tr('Tests failed','Тесты не прошли'):O.tr('Tests passed','Тесты прошли');kind=bad?'err':'ok'}
+  else if(last.state&&last.state.status==='error'){label=O.tr('Error','Ошибка');kind='err'}
   else if(changed)label=DONE_LABEL.code;
-  else if(photos)label='Просмотрела фото';
+  else if(photos)label=O.tr('Viewed photos','Просмотрела фото');
   if(changed){
     const f=tools.find(p=>/^(edit|multiedit|write|apply_patch|patch)$/.test(p.tool)&&toolPath(p));
     detail=f?O.basename(toolPath(f)):''}
@@ -638,15 +699,15 @@ function prevUserMsg(m){
   for(let k=i-1;k>=0;k--)if(list[k].info.role==='user')return list[k];
   return null;
 }
-function msgActions(m,img){
+function msgActions(m,img,at){
   const el=msgEls.get(m.info.id);if(!el)return;
   const isUser=m.info.role==='user',src=isUser?m:prevUserMsg(m);
   const info=[];const i=m.info;
   if(i.modelID)info.push(i.modelID);
-  if(i.time&&i.time.completed&&i.time.created)info.push(((i.time.completed-i.time.created)/1000).toFixed(1)+' с');
-  if(i.tokens&&(i.tokens.output||i.tokens.input))info.push(O.fmtK((i.tokens.input||0)+(i.tokens.output||0))+' ток.');
+  if(i.time&&i.time.completed&&i.time.created)info.push(((i.time.completed-i.time.created)/1000).toFixed(1)+' '+O.tr('s','с'));
+  if(i.tokens&&(i.tokens.output||i.tokens.input))info.push(O.fmtK((i.tokens.input||0)+(i.tokens.output||0))+' '+O.tr('tok','ток.'));
   if(i.cost)info.push('$'+i.cost.toFixed(4));
-  O.msgMenu(el,m,{text:msgText(m),info:info.join(' · '),img:img||null,
+  O.msgMenu(el,m,{text:msgText(m),info:info.join(' · '),img:img||null,at:at||null,
     retry:src?()=>reuseUserText(src):null,
     exportMd:()=>exportSessionMd(),
     revert:isUser&&!i.img?()=>revertTo(m):null,
@@ -968,6 +1029,7 @@ O.openVoiceModal=function(opts){
     const ov=voiceOv;
     const finish=()=>{
       if(ov){ov.remove();if(voiceOv===ov)voiceOv=null;}
+      delete document.documentElement.dataset.pcVoice;
       if(mode==='cancel'||!txt)return;
       ta.value=(ta.value?ta.value+' ':'')+txt;
       onInput();
@@ -983,18 +1045,27 @@ O.openVoiceModal=function(opts){
     }
   };
 
+  const isPC=document.documentElement.hasAttribute('data-liry-pc');
+  const minBtn=h('button',{class:'voice-min-btn',type:'button',title:O.tr('Collapse','Свернуть'),'aria-label':O.tr('Collapse','Свернуть'),onclick:e=>{e.stopPropagation();card.classList.toggle('min')}},O.icon('chevD'));
   const card=h('div',{class:'voice-modal-card',onclick:e=>e.stopPropagation()},
     h('div',{class:'voice-head'},
       h('div',{class:'voice-live-pill'},h('span',{class:'voice-rec-dot'}),h('span',null,O.tr('Voice input','Голосовой ввод'))),
-      timerEl),
+      timerEl,minBtn),
     waveBox,
     transEl,
     h('div',{class:'voice-actions'},
       h('button',{class:'voice-btn-cancel',type:'button',onclick:()=>closeWith('cancel')},O.tr('Cancel','Отмена')),
       h('button',{class:'voice-btn-send',type:'button',title:O.tr('Send','Отправить'),onclick:()=>closeWith('send')},O.icon('send')),
       h('button',{class:'voice-btn-insert',type:'button',onclick:()=>closeWith('insert')},O.tr('Insert','В текст'))));
-  voiceOv=h('div',{class:'voice-ov',onclick:()=>closeWith('cancel')},card);
-  document.body.append(voiceOv);
+  if(isPC){
+    // на ПК голосовой ввод живёт внутри композера: он растёт вверх, чат остаётся видимым
+    voiceOv=h('div',{class:'voice-ov voice-dock'},card);
+    comp.insertBefore(voiceOv,comp.firstChild);
+    document.documentElement.dataset.pcVoice='1';
+  }else{
+    voiceOv=h('div',{class:'voice-ov',onclick:()=>closeWith('cancel')},card);
+    document.body.append(voiceOv);
+  }
   requestAnimationFrame(()=>requestAnimationFrame(()=>{if(voiceOv)voiceOv.classList.add('open');}));
 
   timerId=setInterval(()=>{
@@ -1365,7 +1436,7 @@ async function onSend(opts){
     if(chatRoot)chatRoot.classList.remove('chat-launching','is-empty');
     const m=O.upsertMsg({id:mid,sessionID:sid,role:'user',time:{created:Date.now()},agent:S.agent,model:S.model});m.local=true;
     m.parts=parts.map((p,i)=>Object.assign({id:'prt_local'+i,sessionID:sid,messageID:mid},p));pending=null;bus.emit('msg',sid,m);hidePending();scrollEnd(true);
-    await api('POST','/session/'+sid+'/prompt_async',{messageID:mid,agent:sendAgent(),model:S.model,variant:(O.voiceChatActive?voiceVariant():S.variant)||undefined,system:onDevice()?(nickPrompt()||undefined):[nickPrompt(),selfCheck(),O.chatSystem?O.chatSystem():'','You are Liry, the coding assistant in Liry Code for Android. Use the user’s language. When asked for app controls, offer a button such as <button data-action="settings">Настройки</button>. Allowed navigation: settings, appearance, models, local_models, voices, files, term. Only claim navigation after user interaction. For independent tasks you may delegate to available subagents via the Task tool.',O.store.get('localImage',false)?'For explicit image requests, run ~/.liry/models/sd/build/bin/sd-cli -m ~/.liry/models/sd.gguf -p PROMPT --steps 12 -o /root/picture.png with a properly quoted prompt. Show the resulting file as a Markdown image only after verifying it exists.':'',O.voiceChatActive?O.voiceSystem:''].join(' '),parts},{timeout:30000});
+    await api('POST','/session/'+sid+'/prompt_async',{messageID:mid,agent:sendAgent(),model:S.model,variant:(O.voiceChatActive?voiceVariant():S.variant)||undefined,system:onDevice()?(nickPrompt()||undefined):[nickPrompt(),selfCheck(),O.store.get('pcFast',false)?FAST_SYS:'',O.store.get('pcPersist',false)?PERSIST_SYS:'',O.chatSystem?O.chatSystem():'','You are Liry, the coding assistant in Liry Code for Android. Use the user’s language. When asked for app controls, offer a button such as <button data-action="settings">Настройки</button>. Allowed navigation: settings, appearance, models, local_models, voices, files, term. Only claim navigation after user interaction. For independent tasks you may delegate to available subagents via the Task tool.',O.store.get('localImage',false)?'For explicit image requests, run ~/.liry/models/sd/build/bin/sd-cli -m ~/.liry/models/sd.gguf -p PROMPT --steps 12 -o /root/picture.png with a properly quoted prompt. Show the resulting file as a Markdown image only after verifying it exists.':'',O.voiceChatActive?O.voiceSystem:''].join(' '),parts},{timeout:30000});
     return true;
   }catch(e){
     pending=null;hidePending();if(!S.sid)renderAll();

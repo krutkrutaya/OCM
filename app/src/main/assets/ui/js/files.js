@@ -64,7 +64,7 @@ O.filesInit=root=>{
       titleEl,
       h('button',{class:'ibtn s',title:O.tr('Search','Поиск'),onclick:toggleSearch},O.icon('search')),
       h('button',{class:'ibtn s',title:O.tr('Web preview','Веб-предпросмотр'),onclick:()=>O.openPreview&&O.openPreview(S.dir)},O.icon('globe')),
-      h('button',{class:'ibtn s',title:O.tr('New file','Новый файл'),onclick:()=>newEntry('',false)},O.icon('plus')),
+      h('button',{class:'ibtn s',title:O.tr('Create new','Создать'),onclick:()=>newEntryDialog()},O.icon('plus')),
       h('button',{class:'ibtn s',title:O.tr('Refresh','Обновить'),onclick:()=>O.refreshFiles(true)},O.icon('refresh'))
     ),
     pathBar,
@@ -143,9 +143,80 @@ function nodeActions(n){const isDir=n.type==='directory',abs=absOf(n);
     {label:O.tr('Rename','Переименовать'),icon:'edit',fn:async()=>{const v=await O.ask(O.tr('Renaming','Переименование'),null,n.name);if(!v||v===n.name)return;const r=O.native.fs('rename',abs,v);r.ok?O.refreshFiles(true):O.toast(r.err||O.tr('Failed','Не удалось'))}},
     {label:'Копировать путь',icon:'copy',fn:()=>O.native.copy(abs)},
     {label:O.tr('Delete','Удалить'),icon:'trash',danger:true,fn:async()=>{if(await O.confirm(O.tr('Delete ','Удалить ')+n.name+'?',O.tr('This cannot be undone.','Это действие нельзя отменить.'),O.tr('Delete','Удалить'),true)){const r=O.native.fs('delete',abs);r.ok?O.refreshFiles(true):O.toast(r.err||O.tr('Failed','Не удалось'))}}}].filter(Boolean))}
-async function newEntry(dirRel,isDir){const name=await O.ask(isDir?'Новая папка':'Новый файл','Название');if(!name)return;
+async function newEntry(dirRel,isDir){const name=await O.ask(isDir?O.tr('New folder','Новая папка'):O.tr('New file','Новый файл'),O.tr('Name','Название'));if(!name)return;
   const base=dirRel&&dirRel!=='.'?S.dir+'/'+dirRel:S.dir;const r=O.native.fs(isDir?'mkdir':'create',base+'/'+name);
-  if(!r.ok)return O.toast(r.err||'Не удалось');if(dirRel)exp.add(dirRel);O.refreshFiles(true)}
+  if(!r.ok)return O.toast(r.err||O.tr('Failed','Не удалось'));if(dirRel)exp.add(dirRel);O.refreshFiles(true)}
+// «+» в иерархии: сначала выбираем что создать, потом имя — с живой иконкой типа,
+// автодополнением расширения (.txt по умолчанию) и dropdown-списком популярных форматов.
+const EXTS=[['txt',O.tr('Plain text','Текст')],['md','Markdown'],['py','Python'],['js','JavaScript'],['ts','TypeScript'],['jsx','React JSX'],['tsx','React TSX'],
+  ['rs','Rust'],['c','C'],['cpp','C++'],['h',O.tr('C/C++ header','Заголовок C/C++')],['cs','C#'],['go','Go'],['java','Java'],['kt','Kotlin'],['swift','Swift'],
+  ['php','PHP'],['rb','Ruby'],['lua','Lua'],['sh','Shell'],['ps1','PowerShell'],['bat','Batch'],['json','JSON'],['yaml','YAML'],['toml','TOML'],
+  ['xml','XML'],['html','HTML'],['css','CSS'],['scss','SCSS'],['sql','SQL'],['csv','CSV'],['svg','SVG'],['ini','INI'],['env','ENV']];
+function newEntryDialog(){
+  const opt=(icon,title,sub,fn)=>h('button',{class:'settings-row',onclick:fn},O.icon(icon),h('div',{class:'settings-row-text'},h('b',null,title),sub?h('span',null,sub):null));
+  const sh=O.sheet(O.tr('Create new','Создать'),h('div',{class:'group-card'},
+    opt('doc',O.tr('File','Файл'),O.tr('Text or code file with a chosen extension','Текстовый или кодовый файл с выбором расширения'),()=>{sh.close();setTimeout(()=>newEntryName('file'),170)}),
+    opt('folder',O.tr('Folder','Папка'),O.tr('A folder in the current directory','Папка в текущей директории'),()=>{sh.close();setTimeout(()=>newEntryName('folder'),170)}),
+    opt('sparkles',O.tr('Markdown note','Заметка Markdown'),O.tr('note.md — a quick note','note.md — быстрая заметка'),()=>{sh.close();setTimeout(()=>newEntryName('note'),170)})
+  ),{hud:true});
+  return sh;
+}
+function newEntryName(kind){
+  let ext=kind==='note'?'md':'txt';
+  const nameInp=h('input',{type:'text',class:'ne-inp',placeholder:kind==='folder'?O.tr('Folder name','Имя папки'):O.tr('Name, e.g. main or lib.rs','Имя, напр. main или lib.rs'),autocomplete:'off',spellcheck:'false'});
+  const iconBox=h('span',{class:'ne-ic'});
+  const extLabel=h('span',{class:'ne-ext'});
+  const refresh=()=>{
+    const v=nameInp.value.trim();
+    const hasExt=/\.[A-Za-z0-9]{1,12}$/.test(v);
+    const shown=kind==='folder'?(v||'folder'):(v?(hasExt?v:v+'.'+ext):'file.'+ext);
+    iconBox.textContent='';
+    try{iconBox.append(O.fileIcon(shown,kind==='folder'))}catch(e){}
+    extLabel.textContent=kind==='folder'?O.tr('folder','папка'):('.'+O.ext(shown));
+  };
+  nameInp.addEventListener('input',()=>{
+    if(kind!=='folder'){
+      const m=nameInp.value.trim().match(/\.([A-Za-z0-9]{1,12})$/);
+      if(m){const e2=m[1].toLowerCase();if(EXTS.some(x=>x[0]===e2))ext=e2}
+    }
+    refresh();
+  });
+  const ddList=h('div',{class:'ne-dd-list hide'});
+  EXTS.forEach(([e,label])=>ddList.append(h('button',{type:'button',class:'ne-dd-item'+(e===ext?' on':''),onclick:()=>{ext=e;ddList.querySelectorAll('.ne-dd-item').forEach(b=>b.classList.toggle('on',b.textContent.trim().startsWith('.'+e)));ddList.classList.add('hide');refresh()}},
+    h('span',{class:'ne-dd-ic',html:''}),h('b',{class:'mono'},'.'+e),h('span',null,label))));
+  ddList.querySelectorAll('.ne-dd-ic').forEach((box,i)=>{box.textContent='';try{box.append(O.fileIcon('x.'+EXTS[i][0],false))}catch(e){}});
+  const ddBtn=h('button',{type:'button',class:'ne-dd-btn',onclick:e=>{e.stopPropagation();ddList.classList.toggle('hide')}},extLabel,O.icon('chevD'));
+  const submit=()=>{
+    let name=nameInp.value.trim();
+    if(!name)return O.toast&&O.toast(O.tr('Enter a name','Введите имя'),1800);
+    name=name.replace(/[\\/:*?"<>|]/g,'-');
+    if(kind!=='folder'&&!/\.[A-Za-z0-9]{1,12}$/.test(name))name+='.'+(ext||'txt');
+    const r=O.native.fs(kind==='folder'?'mkdir':'create',S.dir+'/'+name);
+    if(!r.ok)return O.toast&&O.toast(r.err||O.tr('Failed','Не удалось'),2200);
+    sh.close();
+    if(kind!=='folder'&&O.openFile)setTimeout(()=>{try{O.openFile(S.dir+'/'+name)}catch(e){}},180);
+    if(O.refreshFiles)O.refreshFiles(true);
+    O.toast&&O.toast(O.tr('Created: ','Создано: ')+name,1400);
+  };
+  nameInp.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();submit()}});
+  const sh=O.sheet(kind==='folder'?O.tr('New folder','Новая папка'):O.tr('New file','Новый файл'),
+    h('div',null,
+      h('div',{class:'ne-row'},iconBox,nameInp,kind!=='folder'?ddBtn:null),
+      kind!=='folder'?ddList:null,
+      h('div',{class:'ne-hint'},kind==='folder'?O.tr('The folder will be created in the current directory.','Папка будет создана в текущей директории.'):O.tr('The extension is added automatically — type a name and pick the format.','Расширение добавится автоматически — введите имя и выберите формат.')),
+      h('div',{style:{display:'flex',gap:'8px',marginTop:'10px'}},
+        h('button',{class:'btn grow',type:'button',onclick:()=>sh.close()},O.tr('Cancel','Отмена')),
+        h('button',{class:'btn pri grow',type:'button',onclick:submit},O.icon('check'),O.tr('Create','Создать')))),
+    {hud:true});
+  setTimeout(()=>{
+    document.addEventListener('pointerdown',function out(e){
+      if(!sh.root.isConnected){document.removeEventListener('pointerdown',out,true);return}
+      if(!ddList.contains(e.target)&&!ddBtn.contains(e.target))ddList.classList.add('hide');
+    },true);
+    nameInp.focus();refresh();
+  },180);
+  return sh;
+}
 
 // ---- viewer / editor ----
 O.openFile=async n=>{const rel=typeof n==='string'?n:n.path,abs=typeof n==='string'?(n.startsWith('/')?n:S.dir+'/'+n):absOf(n);

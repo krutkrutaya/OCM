@@ -24,6 +24,39 @@
     root.dataset.pcSide=store.get('side',true)?'1':'0';
     // плавное перетекание колонок при открытии/закрытии панелей (transition живёт только во время анимации)
     const colAnim=()=>{root.classList.add('pc-cols-anim');clearTimeout(colAnim._t);colAnim._t=setTimeout(()=>root.classList.remove('pc-cols-anim'),460)};
+    // ---- перетаскиваемые границы колонок (сессии | иерархия | чат | команды) с лимитами ----
+    const WLIM={sess:[180,380],files:[160,380],side:[260,560]};
+    const widths={sess:Number(store.get('wSess',0))||0,files:Number(store.get('wFiles',0))||0,side:Number(store.get('wSide',0))||0};
+    const clampW=(k,v)=>Math.max(WLIM[k][0],Math.min(WLIM[k][1],Math.round(v)));
+    const applyWidths=()=>{
+      root.style.setProperty('--pc-sess',widths.sess?clampW('sess',widths.sess)+'px':'');
+      root.style.setProperty('--pc-files',root.dataset.pcFiles==='0'?'0px':(widths.files?clampW('files',widths.files)+'px':''));
+      root.style.setProperty('--pc-side',root.dataset.pcSide==='0'?'0px':(widths.side?clampW('side',widths.side)+'px':''));
+    };
+    applyWidths();
+    const makeGrip=(host,side,key,sign)=>{
+      if(!host||host.querySelector(':scope > .pc-grip'))return;
+      const g=document.createElement('div');g.className='pc-grip '+(side==='right'?'rt':'lf');g.title=O_tr('Drag to resize','Потяните, чтобы изменить ширину');
+      host.append(g);
+      g.addEventListener('pointerdown',e=>{
+        if(e.button!==0)return;e.preventDefault();e.stopPropagation();
+        const startX=e.clientX,startW=host.getBoundingClientRect().width;
+        g.classList.add('drag');root.classList.remove('pc-cols-anim');
+        try{g.setPointerCapture(e.pointerId)}catch(_){}
+        const move=ev=>{
+          const w=clampW(key,startW+(ev.clientX-startX)*sign);
+          widths[key]=w;root.style.setProperty('--pc-'+key,w+'px');
+        };
+        const up=()=>{g.classList.remove('drag');store.set('w'+key[0].toUpperCase()+key.slice(1),widths[key]);g.removeEventListener('pointermove',move);g.removeEventListener('pointerup',up);g.removeEventListener('pointercancel',up)};
+        g.addEventListener('pointermove',move);g.addEventListener('pointerup',up);g.addEventListener('pointercancel',up);
+      });
+    };
+    function O_tr(en,ru){try{return window.OCM&&window.OCM.tr?window.OCM.tr(en,ru):ru}catch(e){return ru}}
+    // fast / persistent режимы (переключатели в поповере reasoning)
+    try{
+      root.dataset.pcFast=store.get('pcFast',false)?'1':'0';
+      root.dataset.pcPersist=store.get('pcPersist',false)?'1':'0';
+    }catch(e){}
 
     const st=document.createElement('style');
     st.textContent=[
@@ -122,9 +155,10 @@
       'html[data-liry-pc][data-theme] #pane-side :is(#agentlog,#xwrap){margin:0 12px !important}',
       'html[data-liry-pc][data-theme] #top .top-right-pill{margin-left:auto}',
 
-      // чат по центру, читаемая колонка; ничего не обрезается при открытых панелях
-      'html[data-liry-pc][data-theme] #msgs{max-width:920px;margin:0 auto;width:100%;overflow-x:hidden}',
-      'html[data-liry-pc][data-theme] #composer{max-width:920px;margin:0 auto;width:100%}',
+      // чат по центру, читаемая колонка; ничего не обрезается при открытых панелях.
+      // композер и лента — почти на всю ширину чата (10–15 px от краёв колонки/панелей)
+      'html[data-liry-pc][data-theme] #msgs{max-width:none;margin:0;width:100%;padding-left:14px;padding-right:14px;overflow-x:hidden}',
+      'html[data-liry-pc][data-theme] #composer{max-width:none;margin:0;width:100%;padding-left:12px;padding-right:12px}',
       'html[data-liry-pc][data-theme] #msgs .empty.hub{padding:0 14px 6px !important}',
       'html[data-liry-pc][data-theme] .hub-title{font-size:clamp(22px,2.2vw,30px) !important;line-height:1.15;overflow-wrap:anywhere}',
       'html[data-liry-pc][data-theme] .hub-sub{font-size:clamp(14px,1.2vw,17px) !important}',
@@ -247,6 +281,52 @@
       'html[data-liry-pc][data-theme] .mm-it:hover{background:var(--bg3)}',
       'html[data-liry-pc][data-theme] .mm-it .ic{width:16px;height:16px}',
       'html[data-liry-pc][data-theme] .mm-sep{height:1px;background:var(--line);margin:4px 8px}',
+      // тосты — поверх любых поповеров (сообщение «Model limits saved» больше не прячется под меню)
+      'html[data-liry-pc][data-theme] #toast{z-index:2000 !important}',
+      // сегмент-переключатели (All models / Free, тема и т.п.) на всю ширину, без переноса букв
+      'html[data-liry-pc][data-theme] .lc-choice{display:flex !important;width:100% !important;min-width:0 !important;padding:4px !important;border:0 !important;border-radius:22px !important;background:var(--bg2) !important;margin:8px 0 !important;gap:3px !important}',
+      'html[data-liry-pc][data-theme] .lc-choice button{flex:1;min-width:0;white-space:nowrap;padding:9px 3px;border-radius:18px;font:550 13px var(--lc-font,inherit);color:var(--mut);transition:background .2s,color .2s,transform .16s var(--pc-spring)}',
+      'html[data-liry-pc][data-theme] .lc-choice button:hover{color:var(--fg);transform:translateY(-1px)}',
+      'html[data-liry-pc][data-theme] .lc-choice button[aria-pressed=true]{background:var(--fg) !important;color:var(--bg) !important;box-shadow:none}',
+      // все шиты/меню на ПК — по центру окна, а не на весь экран и не снизу
+      'html[data-liry-pc][data-theme] .sh-root{align-items:center !important;justify-content:center !important;padding:24px !important}',
+      'html[data-liry-pc][data-theme] .sh-root .sheet{position:relative !important;left:auto !important;right:auto !important;bottom:auto !important;top:auto !important;margin:auto !important;width:min(520px,calc(100vw - 48px)) !important;max-width:520px !important;max-height:min(86vh,880px) !important;border-radius:24px !important;transform:translateY(14px) scale(.97) !important;opacity:0;transition:transform .26s cubic-bezier(.2,.9,.25,1.05),opacity .2s ease}',
+      'html[data-liry-pc][data-theme] .sh-root.on .sheet{transform:none !important;opacity:1}',
+      'html[data-liry-pc][data-theme] .sh-root .sheet.full,html[data-liry-pc][data-theme] .sh-root .sheet.page,html[data-liry-pc][data-theme] .sh-root .sheet.model-sheet{width:min(720px,calc(100vw - 48px)) !important;max-width:720px !important;height:auto !important;max-height:min(86vh,880px) !important}',
+      'html[data-liry-pc][data-theme] .sheet .sh-b{overflow-y:auto}',
+      'html[data-liry-pc][data-theme] .sh-drag-handle{display:none !important}',
+      // правая панель: вкладки/кнопки чуть ниже + hover-анимации
+      'html[data-liry-pc][data-theme] #pane-side .tsub{padding-top:14px !important}',
+      'html[data-liry-pc][data-theme] #pane-side .tsub button:not(.on):hover{transform:translateY(-1px);background:var(--bg3) !important;color:var(--fg)}',
+      'html[data-liry-pc][data-theme] #pane-side .tsub .ibtn:hover{transform:translateY(-1px) scale(1.08);background:var(--bg3) !important}',
+      'html[data-liry-pc][data-theme] #pane-side .tsub .ibtn:active{transform:scale(.88)}',
+      'html[data-liry-pc][data-theme] #side-tabs button:hover{color:var(--fg)}',
+      'html[data-liry-pc][data-theme] #agentlog .log-empty{padding:26px 18px;text-align:center}',
+      // ресайз колонок: невидимые ручки-разделители с подсветкой
+      'html[data-liry-pc][data-theme] .pc-grip{position:absolute;top:0;bottom:0;width:8px;cursor:col-resize;z-index:25;touch-action:none}',
+      'html[data-liry-pc][data-theme] .pc-grip.rt{right:-4px}',
+      'html[data-liry-pc][data-theme] .pc-grip.lf{left:-4px}',
+      'html[data-liry-pc][data-theme] .pc-grip:before{content:"";position:absolute;top:0;bottom:0;left:3px;width:2px;border-radius:2px;background:transparent;transition:background .18s,box-shadow .18s}',
+      'html[data-liry-pc][data-theme] .pc-grip:hover:before,html[data-liry-pc][data-theme] .pc-grip.drag:before{background:var(--fg);box-shadow:0 0 10px color-mix(in srgb,var(--fg) 45%,transparent)}',
+      'html[data-liry-pc][data-theme] .pc-grip.drag{background:color-mix(in srgb,var(--fg) 6%,transparent)}',
+      'html[data-liry-pc][data-theme] #pc-sessions,html[data-liry-pc][data-theme] #pane-files,html[data-liry-pc][data-theme] #pane-side{position:relative}',
+      // голосовой ввод на ПК — внутри композера (композер растёт вверх, чат не перекрывается)
+      'html[data-liry-pc][data-theme] #composer{display:flex;flex-direction:column;gap:8px}',
+      'html[data-liry-pc][data-theme] .voice-dock{position:static !important;inset:auto !important;background:transparent !important;pointer-events:auto !important;display:block !important;width:100% !important}',
+      'html[data-liry-pc][data-theme] .voice-dock .voice-modal-card{width:100% !important;max-width:none !important;margin:0 !important;border-radius:22px !important;padding:12px 14px 10px !important;background:var(--sheet,var(--bg2)) !important;box-shadow:0 8px 28px rgba(0,0,0,.12) !important;animation:pcVoiceIn .32s cubic-bezier(.2,.9,.25,1.05) both}',
+      '@keyframes pcVoiceIn{from{opacity:0;transform:translateY(12px) scale(.985)}to{opacity:1;transform:none}}',
+      'html[data-liry-pc][data-theme] .voice-dock .voice-actions{margin-top:4px}',
+      // «дышащая» сфера Лири во время записи голоса
+      '@keyframes pcVoicePulse{0%,100%{box-shadow:0 0 0 0 color-mix(in srgb,var(--fg) 28%,transparent)}50%{box-shadow:0 0 0 12px transparent}}',
+      'html[data-liry-pc][data-pc-voice="1"] .liry .liry-ring{animation:pcVoicePulse 1.2s ease-in-out infinite;transform:scale(1.05)}',
+      // fast/persistent режимы: переливающийся фон композера
+      '@keyframes pcFastShimmer{0%{background-position:200% 0}100%{background-position:-200% 0}}',
+      'html[data-liry-pc][data-pc-fast="1"] #composer .cbox{background-image:linear-gradient(100deg,transparent 20%,color-mix(in srgb,var(--fg) 10%,transparent) 40%,color-mix(in srgb,var(--fg) 18%,transparent) 50%,color-mix(in srgb,var(--fg) 10%,transparent) 60%,transparent 80%) !important;background-size:200% 100% !important;animation:pcFastShimmer 1.5s linear infinite}',
+      '@keyframes pcPersistGlow{0%,100%{box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--fg) 18%,transparent)}50%{box-shadow:inset 0 0 0 1.5px color-mix(in srgb,var(--fg) 42%,transparent),0 0 22px color-mix(in srgb,var(--fg) 12%,transparent)}}',
+      'html[data-liry-pc][data-pc-persist="1"] #composer .cbox{animation:pcPersistGlow 2.6s ease-in-out infinite}',
+      // быстрый режим влияет и на ползунок reasoning: подпись/полоса пульсируют
+      'html[data-liry-pc][data-pc-fast="1"] .effort-pill.on{animation:pcTglPop .34s var(--pc-spring)}',
+      'html[data-liry-pc][data-theme] #composer #send.ready{animation:pcSendPop .3s var(--pc-spring)}',
       'html[data-liry-pc][data-theme] #tree .tn:hover,html[data-liry-pc][data-theme] #tree .modern-tree .li:hover{transform:translateX(2px)}',
     ].join('\n');
     document.head.append(st);
@@ -317,6 +397,7 @@
         // поля ввода оставляем с обычным (но ч/б) выделением, чтобы было видно, что выделено
         'html[data-liry-pc] ::selection{background:transparent !important;color:inherit !important;text-shadow:none !important}',
         'html[data-liry-pc] :is(input,textarea,[contenteditable="true"])::selection{background:color-mix(in srgb,var(--fg) 22%,transparent) !important;color:inherit !important}',
+        'html[data-liry-pc][data-pc-input-sel="1"] input::selection{background:transparent !important;color:inherit !important}',
         // страховка: если капсулы почему-то не нарисовались — возвращаем обычное ч/б выделение
         'html[data-liry-pc].pc-sel-fallback :is(#msgs,#agentlog,#pane-news,#pc-sessions,#pane-side,#pane-files,#top) ::selection{background:color-mix(in srgb,var(--fg) 20%,transparent) !important;color:inherit !important}',
         '#pc-sel{position:fixed;inset:0;pointer-events:none;z-index:35;overflow:hidden}',
@@ -330,18 +411,64 @@
       let selRaf=0,lastKey='';
       const drawSel=()=>{
         selRaf=0;
-        const sel=window.getSelection?window.getSelection():null;
         const rootEl=document.documentElement;
-        if(!sel||sel.isCollapsed||!sel.rangeCount){ if(layer.childNodes.length)layer.textContent='';lastKey='';rootEl.classList.remove('pc-sel-fallback');return; }
+        const dark=rootEl.dataset.theme==='opencode';
+        const hideLayer=()=>{if(layer.childNodes.length)layer.textContent='';lastKey=''};
+        const paint=(rects,key)=>{
+          if(key===lastKey)return;
+          lastKey=key;
+          const frag=document.createDocumentFragment();
+          for(const r of rects){
+            const i=document.createElement('i');
+            if(dark)i.className='pc-sel-dark';
+            i.style.left=(r.left-2)+'px';
+            i.style.top=(r.top+.5)+'px';
+            i.style.width=(r.width+4)+'px';
+            i.style.height=(r.height-1)+'px';
+            frag.append(i);
+          }
+          layer.textContent='';
+          layer.append(frag);
+        };
+        // 1) выделение в однострочном поле ввода — та же скруглённая капсула с контуром
+        const ae=document.activeElement;
+        const singleInput=ae&&ae.tagName==='INPUT'&&/^(text|search|email|url|tel|)$/i.test(ae.type||'text');
+        if(singleInput&&typeof ae.selectionStart==='number'&&ae.selectionEnd>ae.selectionStart){
+          try{
+            const cs=getComputedStyle(ae),rc=ae.getBoundingClientRect();
+            const cv=document.createElement('canvas').getContext('2d');
+            cv.font=(cs.fontStyle||'normal')+' '+(cs.fontWeight||'400')+' '+(cs.fontSize||'13px')+' '+(cs.fontFamily||'sans-serif');
+            const padL=parseFloat(cs.paddingLeft)||0,padR=parseFloat(cs.paddingRight)||0,padT=parseFloat(cs.paddingTop)||0,padB=parseFloat(cs.paddingBottom)||0;
+            const val=String(ae.value||'');
+            const pre=cv.measureText(val.slice(0,ae.selectionStart)).width;
+            const selW=cv.measureText(val.slice(ae.selectionStart,ae.selectionEnd)).width;
+            const maxW=Math.max(0,rc.width-padL-padR);
+            const s0=pre-(ae.scrollLeft||0),s1=s0+selW;
+            const c0=Math.max(0,Math.min(maxW,s0)),c1=Math.max(0,Math.min(maxW,s1));
+            if(rc.width>10&&rc.height>8&&c1-c0>1){
+              const fs=parseFloat(cs.fontSize)||13;
+              const innerH=rc.height-padT-padB;
+              const lh=Math.min(innerH,Math.max(fs*1.32,padT+fs*1.2));
+              const left=rc.left+padL+c0,top=rc.top+padT+Math.max(0,(innerH-lh)/2),w=c1-c0;
+              const key='i'+Math.round(left)+','+Math.round(top)+','+Math.round(w)+','+Math.round(lh);
+              rootEl.dataset.pcInputSel='1';
+              rootEl.classList.remove('pc-sel-fallback');
+              paint([{left:left+2,top:top,w:w-4,height:lh}],key);
+              return;
+            }
+          }catch(e){}
+        }
+        if(rootEl.dataset.pcInputSel)delete rootEl.dataset.pcInputSel;
+        // 2) выделение обычного текста в контенте — по client-rect'ам диапазона
+        const sel=window.getSelection?window.getSelection():null;
+        if(!sel||sel.isCollapsed||!sel.rangeCount){hideLayer();rootEl.classList.remove('pc-sel-fallback');return}
         const range=sel.getRangeAt(0);
         const anc=range.commonAncestorContainer;
         const hostEl=anc.nodeType===1?anc:anc.parentElement;
-        if(!hostEl||hostEl.closest('input,textarea,[contenteditable="true"],.sh-root,.lc-drop-root,.mm,.xterm')){ if(layer.childNodes.length)layer.textContent='';rootEl.classList.remove('pc-sel-fallback');return; }
-        if(!hostEl.closest('#msgs,#agentlog,#pane-news,#pc-sessions,#pane-side,#pane-files,#top')){ if(layer.childNodes.length)layer.textContent='';rootEl.classList.remove('pc-sel-fallback');return; }
+        if(!hostEl||hostEl.closest('input,textarea,[contenteditable="true"],.sh-root,.lc-drop-root,.mm,.xterm')){hideLayer();rootEl.classList.remove('pc-sel-fallback');return}
+        if(!hostEl.closest('#msgs,#agentlog,#pane-news,#pc-sessions,#pane-side,#pane-files,#top')){hideLayer();rootEl.classList.remove('pc-sel-fallback');return}
         let rects=[];
         try{rects=range.getClientRects()}catch(e){rects=[]}
-        const dark=rootEl.dataset.theme==='opencode';
-        // ключ для пропуска лишних перерисовок
         let key=dark?'d':'l';
         const smooth=[];
         for(let k=0;k<rects.length&&smooth.length<400;k++){
@@ -351,22 +478,9 @@
           smooth.push(r);
           key+='|'+Math.round(r.left)+','+Math.round(r.top)+','+Math.round(r.width)+','+Math.round(r.height);
         }
-        if(!smooth.length){ if(layer.childNodes.length)layer.textContent='';lastKey='';rootEl.classList.add('pc-sel-fallback');return; }
+        if(!smooth.length){hideLayer();rootEl.classList.add('pc-sel-fallback');return}
         rootEl.classList.remove('pc-sel-fallback');
-        if(key===lastKey)return;
-        lastKey=key;
-        const frag=document.createDocumentFragment();
-        for(const r of smooth){
-          const i=document.createElement('i');
-          if(dark)i.className='pc-sel-dark';
-          i.style.left=(r.left-2)+'px';
-          i.style.top=(r.top+.5)+'px';
-          i.style.width=(r.width+4)+'px';
-          i.style.height=(r.height-1)+'px';
-          frag.append(i);
-        }
-        layer.textContent='';
-        layer.append(frag);
+        paint(smooth,key);
       };
       const queueSel=()=>{if(!selRaf)selRaf=requestAnimationFrame(drawSel)};
       document.addEventListener('selectionchange',queueSel);
@@ -545,14 +659,14 @@
       const tFiles=mk('folder',O.tr('File hierarchy','Иерархия файлов'),'Files',()=>{
         const v=root.dataset.pcFiles==='1';
         colAnim();pop(tFiles);
-        root.dataset.pcFiles=v?'0':'1';store.set('files',!v);
+        root.dataset.pcFiles=v?'0':'1';store.set('files',!v);applyWidths();
         tFiles.classList.toggle('on',!v);
         if(!v&&O.refreshFiles)O.refreshFiles(false);
       });
       const tSide=mk('terminal',O.tr('Commands & terminal','Команды и терминал'),'Side',()=>{
         const v=root.dataset.pcSide==='1';
         colAnim();pop(tSide);
-        root.dataset.pcSide=v?'0':'1';store.set('side',!v);
+        root.dataset.pcSide=v?'0':'1';store.set('side',!v);applyWidths();
         tSide.classList.toggle('on',!v);
         if(!v&&O.termShown)setTimeout(()=>O.termShown(),300);
       });
@@ -571,14 +685,14 @@
           const orig=O.setTab.bind(O);
           const wrapped=t=>{
             if(t==='files'){
-              if(root.dataset.pcFiles!=='1'){colAnim();root.dataset.pcFiles='1';store.set('files',true)}
+              if(root.dataset.pcFiles!=='1'){colAnim();root.dataset.pcFiles='1';store.set('files',true);applyWidths()}
               const b=O.$('#top .top-right-pill .pc-tgl');if(b)b.classList.add('on');
               if(O.refreshFiles)O.refreshFiles(false);
               orig('chat');root.dataset.tab='chat';
               return;
             }
             if(t==='term'||t==='changes'){
-              if(root.dataset.pcSide!=='1'){colAnim();root.dataset.pcSide='1';store.set('side',true)}
+              if(root.dataset.pcSide!=='1'){colAnim();root.dataset.pcSide='1';store.set('side',true);applyWidths()}
               const bs=O.$('#top .top-right-pill .pc-tgl');if(bs)bs.classList.add('on');
             }
             orig(t);
@@ -591,6 +705,7 @@
       safe('sidebar',buildSidebar);
       safe('toggles',buildToggles);
       safe('activity',buildActivity);
+      safe('grips',()=>{const a=O&&O.$('#pc-sessions');if(a)makeGrip(a,'right','sess',1);const b=O&&O.$('#pane-files');if(b)makeGrip(b,'right','files',1);const c=O&&O.$('#pane-side');if(c)makeGrip(c,'left','side',-1);});
       if(O&&O.setTab&&O.setTab.__pc&&O.$('#pc-sessions')&&O.$('#top .pc-tgl')&&O.$('#pc-activity'))clearInterval(wrap);
     },250);
     setTimeout(()=>clearInterval(wrap),60000);

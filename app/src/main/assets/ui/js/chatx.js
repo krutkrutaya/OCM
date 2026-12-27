@@ -310,11 +310,12 @@ O.msgMenu=(el,m,a)=>{
     const vh=window.innerHeight,h0=col.offsetHeight;
     const pc=document.documentElement.hasAttribute('data-liry-pc');
     if(pc){
-      // десктоп: компактный поповер у самого сообщения, а не во весь экран
+      // десктоп: компактный поповер — при клике появляется у курсора, иначе у сообщения
       const vw=window.innerWidth,cw=col.offsetWidth||300;
-      let left=user?rect.right-cw:rect.left;
+      let left=(a.at&&typeof a.at.x==='number')?a.at.x:(user?rect.right-cw:rect.left);
       left=Math.max(8,Math.min(left,vw-cw-8));
-      let top=Math.max(8,Math.min(rect.top,vh-h0-8));
+      let top=(a.at&&typeof a.at.y==='number')?(a.at.y-18):rect.top;
+      top=Math.max(8,Math.min(top,vh-h0-8));
       col.style.left=left+'px';col.style.right='auto';col.style.top=top+'px';
       return;
     }
