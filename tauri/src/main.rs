@@ -117,7 +117,7 @@ fn ws_map() -> &'static WsMap {
 
 impl App {
     fn uid(&self) -> String {
-        let mut p = self.prefs.lock().unwrap();
+        let mut p = self.prefs.lock().unwrap_or_else(|e| e.into_inner());
         let u = p.get("uid");
         if !u.is_empty() { return u; }
         let hex = |n: usize| -> String {
@@ -174,12 +174,12 @@ impl App {
 
     fn emit(&self, name: &str, data: Value) {
         let line = format!("data: {}\n\n", json!({"name": name, "data": data}));
-        let mut subs = self.subs.lock().unwrap();
+        let mut subs = self.subs.lock().unwrap_or_else(|e| e.into_inner());
         subs.retain(|tx| tx.send(line.clone()).is_ok());
     }
 
     fn core_auth(&self) -> String {
-        let c = self.core.lock().unwrap();
+        let c = self.core.lock().unwrap_or_else(|e| e.into_inner());
         format!("Basic {}", b64(format!("opencode:{}", c.password).as_bytes()))
     }
 }
@@ -217,7 +217,7 @@ fn port_free(p: u16) -> bool {
 
 fn start_server(app: Arc<App>, uid: String) {
     {
-        let mut c = app.core.lock().unwrap();
+        let mut c = app.core.lock().unwrap_or_else(|e| e.into_inner());
         if c.running { return; }
         c.running = true;
         c.error = None;
@@ -228,7 +228,7 @@ fn start_server(app: Arc<App>, uid: String) {
         while attempt < 4 {
             stop_active_server(&app);
             let (port, password) = {
-                let mut p = app.prefs.lock().unwrap();
+                let mut p = app.prefs.lock().unwrap_or_else(|e| e.into_inner());
                 let saved: u16 = p.get("port").parse().unwrap_or(0);
                 let port = if saved != 0 && port_free(saved) { saved } else { let np = pick_free_port(); p.put("port", np.to_string()); np };
                 let mut pw = p.get("pw");
@@ -236,7 +236,7 @@ fn start_server(app: Arc<App>, uid: String) {
                 (port, pw)
             };
             {
-                let mut c = app.core.lock().unwrap();
+                let mut c = app.core.lock().unwrap_or_else(|e| e.into_inner());
                 c.port = port; c.password = password.clone(); c.ready = false; c.error = None;
             }
             let home = app.home(&uid);
@@ -273,28 +273,28 @@ fn start_server(app: Arc<App>, uid: String) {
                 Ok(c) => c,
                 Err(e) => { set_error(&app, format!("Не удалось запустить ядро: {}", e)); break; }
             };
-            app.core.lock().unwrap().child = Some(child);
+            app.core.lock().unwrap_or_else(|e| e.into_inner()).child = Some(child);
             let ok = wait_ready(&app, port, &password, Duration::from_secs(180));
             if ok {
-                app.core.lock().unwrap().ready = true;
+                app.core.lock().unwrap_or_else(|e| e.into_inner()).ready = true;
                 app.emit("server", json!({"ready": true}));
                 app.emit("ready", json!({}));
                 loop {
                     thread::sleep(Duration::from_millis(800));
-                    let exited = { app.core.lock().unwrap().child.as_mut().map(|c| c.try_wait().ok().flatten().is_some()).unwrap_or(true) };
+                    let exited = { app.core.lock().unwrap_or_else(|e| e.into_inner()).child.as_mut().map(|c| c.try_wait().ok().flatten().is_some()).unwrap_or(true) };
                     if exited { break; }
                 }
-                app.core.lock().unwrap().ready = false;
+                app.core.lock().unwrap_or_else(|e| e.into_inner()).ready = false;
                 app.emit("server", json!({"ready": false}));
                 attempt = 0;
             } else {
-                let err = app.core.lock().unwrap().error.clone();
+                let err = app.core.lock().unwrap_or_else(|e| e.into_inner()).error.clone();
                 if err.is_none() { set_error(&app, "Ядро не ответило за отведённое время".into()); }
                 stop_active_server(&app);
                 attempt += 1;
             }
         }
-        let mut c = app.core.lock().unwrap();
+        let mut c = app.core.lock().unwrap_or_else(|e| e.into_inner());
         c.running = false;
         if !c.ready && c.error.is_none() { c.error = Some("Не удалось запустить сервер".into()); }
         let err = c.error.clone();
@@ -304,12 +304,12 @@ fn start_server(app: Arc<App>, uid: String) {
 }
 
 fn set_error(app: &App, msg: String) {
-    app.core.lock().unwrap().error = Some(msg);
-    app.emit("boot", json!({"error": app.core.lock().unwrap().error.clone().unwrap_or_default()}));
+    app.core.lock().unwrap_or_else(|e| e.into_inner()).error = Some(msg);
+    app.emit("boot", json!({"error": app.core.lock().unwrap_or_else(|e| e.into_inner()).error.clone().unwrap_or_default()}));
 }
 
 fn stop_active_server(app: &App) {
-    let child = { app.core.lock().unwrap().child.take() };
+    let child = { app.core.lock().unwrap_or_else(|e| e.into_inner()).child.take() };
     if let Some(mut c) = child {
         let _ = c.kill();
         let _ = c.wait();
@@ -320,7 +320,7 @@ fn wait_ready(app: &App, port: u16, password: &str, timeout: Duration) -> bool {
     let auth = format!("Basic {}", b64(format!("opencode:{}", password).as_bytes()));
     let t0 = Instant::now();
     while t0.elapsed() < timeout {
-        let exited = { app.core.lock().unwrap().child.as_mut().map(|c| c.try_wait().ok().flatten().is_some()).unwrap_or(true) };
+        let exited = { app.core.lock().unwrap_or_else(|e| e.into_inner()).child.as_mut().map(|c| c.try_wait().ok().flatten().is_some()).unwrap_or(true) };
         if exited { return false; }
         let url = format!("http://127.0.0.1:{}/global/health", port);
         if let Ok(r) = ureq::get(&url).set("Authorization", &auth).timeout(Duration::from_millis(1500)).call() {
@@ -395,8 +395,8 @@ fn rpc(app: &Arc<App>, name: &str, args: &[Value]) -> Value {
         "state" => {
             let uid = app.uid();
             let core_ver = std::fs::read_to_string(core_path_of(app).parent().unwrap_or(Path::new(".")).join("version")).unwrap_or_default();
-            let p = app.prefs.lock().unwrap();
-            let c = app.core.lock().unwrap();
+            let p = app.prefs.lock().unwrap_or_else(|e| e.into_inner());
+            let c = app.core.lock().unwrap_or_else(|e| e.into_inner());
             Value::String(json!({
                 "version": "2.5.0",
                 "code": 0,
@@ -416,7 +416,7 @@ fn rpc(app: &Arc<App>, name: &str, args: &[Value]) -> Value {
         }
         "start" => { let uid = app.uid(); start_server(app.clone(), uid); Value::Null }
         "restartServer" => {
-            app.core.lock().unwrap().ready = false;
+            app.core.lock().unwrap_or_else(|e| e.into_inner()).ready = false;
             app.emit("server", json!({"ready": false}));
             stop_active_server(app);
             let uid = app.uid();
@@ -472,7 +472,7 @@ fn rpc(app: &Arc<App>, name: &str, args: &[Value]) -> Value {
         }
         "signInGuest" => {
             let fresh = args.get(0).and_then(|v| v.as_bool()).unwrap_or(false);
-            let mut p = app.prefs.lock().unwrap();
+            let mut p = app.prefs.lock().unwrap_or_else(|e| e.into_inner());
             if fresh {
                 let g = p.get("guestuid");
                 if !g.is_empty() {
@@ -491,7 +491,7 @@ fn rpc(app: &Arc<App>, name: &str, args: &[Value]) -> Value {
         "signInEmail" => {
             let email = arg(args,0).trim().to_lowercase();
             if email.is_empty() || !email.contains('@') { app.emit("signin", json!({"ok": false, "error": "Некорректный email"})); return Value::Null; }
-            let mut p = app.prefs.lock().unwrap();
+            let mut p = app.prefs.lock().unwrap_or_else(|e| e.into_inner());
             // uid = первые 24 hex sha256 — упрощённо: обрезаем sha-подобно через простой хеш
             let h: u64 = email.bytes().fold(1469598103934665603u64, |acc,b| (acc ^ b as u64).wrapping_mul(1099511628211));
             p.put("uid", format!("e{:016x}{:04x}", h, (email.len() as u16)));
@@ -503,10 +503,10 @@ fn rpc(app: &Arc<App>, name: &str, args: &[Value]) -> Value {
             Value::Null
         }
         "signIn" => { app.emit("signin", json!({"ok": true, "fallback": true})); Value::Null }
-        "signOut" => { let mut p = app.prefs.lock().unwrap(); p.put("email",""); p.put("name",""); drop(p); app.emit("signedout", json!({})); Value::Null }
+        "signOut" => { let mut p = app.prefs.lock().unwrap_or_else(|e| e.into_inner()); p.put("email",""); p.put("name",""); drop(p); app.emit("signedout", json!({})); Value::Null }
         "setFlag" => {
             let k = arg(args,0); let v = args.get(1).and_then(|x| x.as_bool()).unwrap_or(false);
-            if ["snd_done","snd_action","snd_quota","noseccomp"].contains(&k.as_str()) { app.prefs.lock().unwrap().put_flag(&k, v); }
+            if ["snd_done","snd_action","snd_quota","noseccomp"].contains(&k.as_str()) { app.prefs.lock().unwrap_or_else(|e| e.into_inner()).put_flag(&k, v); }
             Value::Null
         }
         "notify" => { notify_event(app, &arg(args, 0), &arg(args, 1), &arg(args, 2)); Value::Null }
@@ -517,11 +517,11 @@ fn rpc(app: &Arc<App>, name: &str, args: &[Value]) -> Value {
         "immersiveOn" => Value::Bool(true),
         "setTheme" => {
             let dark = args.get(0).and_then(|v| v.as_bool()).unwrap_or(false);
-            app.prefs.lock().unwrap().put("darkTheme", if dark {"1"} else {"0"});
-            if let Some(w) = app.win.lock().unwrap().as_ref() { let _ = w.set_theme(if dark { Some(tauri::Theme::Dark) } else { Some(tauri::Theme::Light) }); }
+            app.prefs.lock().unwrap_or_else(|e| e.into_inner()).put("darkTheme", if dark {"1"} else {"0"});
+            if let Some(w) = app.win.lock().unwrap_or_else(|e| e.into_inner()).as_ref() { let _ = w.set_theme(if dark { Some(tauri::Theme::Dark) } else { Some(tauri::Theme::Light) }); }
             Value::Null
         }
-        "minimize" => { if let Some(w) = app.win.lock().unwrap().as_ref() { let _ = w.minimize(); } Value::Null }
+        "minimize" => { if let Some(w) = app.win.lock().unwrap_or_else(|e| e.into_inner()).as_ref() { let _ = w.minimize(); } Value::Null }
         "http" => { net_http(app.clone(), args); Value::Null }
         "extHttp" => { net_ext(app.clone(), args); Value::Null }
         "drop" => { let id = arg(args,0); let uid = app.uid(); let f = app.cache_dir(&uid).join("resp").join(id.replace(['/','\\'].as_ref(), "")); let _ = fs::remove_file(f); Value::Null }
@@ -539,7 +539,7 @@ fn rpc(app: &Arc<App>, name: &str, args: &[Value]) -> Value {
         "pickFile" | "pickPath" => Value::Null,
         "ttsSelect" => {
             let id = arg(args, 0);
-            app.tts.lock().unwrap().selected = id.clone();
+            app.tts.lock().unwrap_or_else(|e| e.into_inner()).selected = id.clone();
             if ["irina","edge","system"].contains(&id.as_str()) { tts_stop(app); }
             Value::Bool(true)
         }
@@ -701,12 +701,22 @@ fn url_encode(s: &str) -> String {
     out
 }
 
+fn log_line(app: &App, msg: &str) {
+    use std::io::Write as _;
+    let f = app.data_dir.join("startup.log");
+    let line = format!("{} net: {}\n", chrono::Utc::now().format("%Y-%m-%dT%H:%M:%SZ"), msg.replace(['\r', '\n'], " "));
+    if let Ok(mut fh) = fs::OpenOptions::new().create(true).append(true).open(&f) { let _ = fh.write_all(line.as_bytes()); }
+}
+
 fn net_http(app: Arc<App>, args: &[Value]) {
     let id = arg(args,0); let method = arg(args,1); let path = arg(args,2).to_uppercase(); let body = arg(args,3);
     let translated = translate_url(&app, &arg(args,2));
-    let port = app.core.lock().unwrap().port;
+    let port = app.core.lock().unwrap_or_else(|e| e.into_inner()).port;
     let auth = app.core_auth();
     thread::spawn(move || {
+        let app_p = app.clone();
+        let id_p = id.clone();
+        let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(move || {
         let url = format!("http://127.0.0.1:{}{}", port, translated);
         let res = if method == "POST" || method == "PUT" || method == "PATCH" {
             let body = if body.is_empty() { "{}".to_string() } else { body };
@@ -727,6 +737,8 @@ fn net_http(app: Arc<App>, args: &[Value]) {
             Err(e) => json!({"id": id, "status": 0, "err": e.to_string()}),
         };
         app.emit("http", out);
+        }));
+        if r.is_err() { log_line(&app_p, &format!("http thread panicked (id {})", id_p)); app_p.emit("http", json!({"id": id_p, "status": 0, "err": "внутренняя ошибка прокси"})); }
     });
 }
 
@@ -735,6 +747,9 @@ fn net_ext(app: Arc<App>, args: &[Value]) {
     let headers: Value = serde_json::from_str(&arg(args,3)).unwrap_or(json!({}));
     let body = arg(args,4);
     thread::spawn(move || {
+        let app_e = app.clone();
+        let id_e = id.clone();
+        let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(move || {
         let mut req = ureq::request(&method, &url);
         if let Some(obj) = headers.as_object() {
             for (k,v) in obj { if let Some(s) = v.as_str() { if !k.is_empty() && !s.is_empty() { req = req.set(k, s); } } }
@@ -746,11 +761,13 @@ fn net_ext(app: Arc<App>, args: &[Value]) {
             Err(e) => json!({"id": id, "ok": false, "status": 0, "err": e.to_string()}),
         };
         app.emit("exthttp", out);
+        }));
+        if r.is_err() { log_line(&app_e, &format!("ext thread panicked (id {})", id_e)); app_e.emit("exthttp", json!({"id": id_e, "ok": false, "status": 0, "err": "внутренняя ошибка прокси"})); }
     });
 }
 
 fn net_sse(app: Arc<App>) {
-    let port = app.core.lock().unwrap().port;
+    let port = app.core.lock().unwrap_or_else(|e| e.into_inner()).port;
     let auth = app.core_auth();
     thread::spawn(move || {
         loop {
@@ -770,7 +787,7 @@ fn net_sse(app: Arc<App>) {
                 Err(_) => {}
             }
             app.emit("sse", json!({"t": "close"}));
-            if app.core.lock().unwrap().port == 0 { break; }
+            if app.core.lock().unwrap_or_else(|e| e.into_inner()).port == 0 { break; }
             thread::sleep(Duration::from_millis(1500));
         }
     });
@@ -780,7 +797,7 @@ fn net_ws(app: Arc<App>, args: &[Value]) {
     let id = arg(args, 0);
     let raw_path = arg(args, 1);
     let path = translate_url(&app, &raw_path);
-    let port = app.core.lock().unwrap().port;
+    let port = app.core.lock().unwrap_or_else(|e| e.into_inner()).port;
     let auth = app.core_auth();
     ws_close(&app, id.clone());
     thread::spawn(move || {
@@ -798,7 +815,7 @@ fn net_ws(app: Arc<App>, args: &[Value]) {
             let _ = tcp.set_read_timeout(Some(Duration::from_millis(40)));
         }
         let (tx, rx) = mpsc::channel::<tungstenite::Message>();
-        ws_map().lock().unwrap().insert(id.clone(), tx);
+        ws_map().lock().unwrap_or_else(|e| e.into_inner()).insert(id.clone(), tx);
         loop {
             while let Ok(m) = rx.try_recv() { if ws.send(m).is_err() { break; } }
             match ws.read() {
@@ -812,18 +829,18 @@ fn net_ws(app: Arc<App>, args: &[Value]) {
                 Err(e) => { app.emit("ws", json!({"id": id, "t": "err", "d": e.to_string()})); break; }
             }
         }
-        ws_map().lock().unwrap().remove(&id);
+        ws_map().lock().unwrap_or_else(|e| e.into_inner()).remove(&id);
     });
 }
 
 fn ws_send(_app: &App, id: String, text: String) {
-    if let Some(tx) = ws_map().lock().unwrap().get(&id) {
+    if let Some(tx) = ws_map().lock().unwrap_or_else(|e| e.into_inner()).get(&id) {
         let _ = tx.send(tungstenite::Message::Text(text.into()));
     }
 }
 
 fn ws_close(_app: &App, id: String) {
-    if let Some(tx) = ws_map().lock().unwrap().remove(&id) {
+    if let Some(tx) = ws_map().lock().unwrap_or_else(|e| e.into_inner()).remove(&id) {
         let _ = tx.send(tungstenite::Message::Close(None));
     }
 }
@@ -995,11 +1012,11 @@ fn tts_speak(app: &Arc<App>, text: String, speed: f64) -> i64 {
     let t = text.trim().to_string();
     if t.is_empty() { return -1; }
     let (gen, id) = {
-        let mut s = app.tts.lock().unwrap();
+        let mut s = app.tts.lock().unwrap_or_else(|e| e.into_inner());
         s.last_id += 1;
         (s.gen, s.last_id)
     };
-    let selected = { app.tts.lock().unwrap().selected.clone() };
+    let selected = { app.tts.lock().unwrap_or_else(|e| e.into_inner()).selected.clone() };
     let use_edge = selected != "system";
     if use_edge { tts_status(app, "ready", "edge", "Светлана", None); } else { tts_status(app, "ready", "system", "Системный голос", None); }
     let app2 = app.clone();
@@ -1012,7 +1029,7 @@ fn tts_speak(app: &Arc<App>, text: String, speed: f64) -> i64 {
             let edge = rx.recv_timeout(Duration::from_millis(7000)).unwrap_or_else(|_| Err("Microsoft не ответил за 7 с".into()));
             match edge.and_then(|mp3| decode_mp3(&mp3)) {
                 Ok((pcm, rate)) => {
-                    if app2.tts.lock().unwrap().gen != gen { return; }
+                    if app2.tts.lock().unwrap_or_else(|e| e.into_inner()).gen != gen { return; }
                     app2.emit("tts_state", json!({"state": "speaking"}));
                     app2.emit("tts_chunk", json!({"id": id}));
                     app2.emit("_ld", json!({"channel": "tts_audio_play", "payload": {"gen": gen, "id": id, "rate": rate, "b64": b64(&pcm)}}));
@@ -1040,7 +1057,7 @@ fn tts_speak(app: &Arc<App>, text: String, speed: f64) -> i64 {
         let ok = quiet("powershell").args(["-NoProfile", "-EncodedCommand", &enc]).output().is_ok();
         let bytes = if ok { fs::read(&wav_path).unwrap_or_default() } else { Vec::new() };
         let _ = fs::remove_file(&wav_path);
-        let cur_gen = { app2.tts.lock().unwrap().gen };
+        let cur_gen = { app2.tts.lock().unwrap_or_else(|e| e.into_inner()).gen };
         if cur_gen != gen { return; }
         match parse_wav(&bytes) {
             Some((pcm, r)) => {
@@ -1057,7 +1074,7 @@ fn tts_speak(app: &Arc<App>, text: String, speed: f64) -> i64 {
 }
 
 fn tts_stop(app: &Arc<App>) {
-    { app.tts.lock().unwrap().gen += 1; }
+    { app.tts.lock().unwrap_or_else(|e| e.into_inner()).gen += 1; }
     app.emit("_ld", json!({"channel": "tts_audio_stop", "payload": {}}));
     app.emit("tts_level", json!({"level": 0.0}));
     app.emit("tts_state", json!({"state": "idle"}));
@@ -1312,17 +1329,17 @@ fn beep(app: &Arc<App>, kind: &str) {
 
 fn notify_event(app: &Arc<App>, kind: &str, title: &str, text: &str) {
     if app.vc.load(std::sync::atomic::Ordering::Relaxed) { return; }
-    let flag = { app.prefs.lock().unwrap().flag(&format!("snd_{}", kind), true) };
+    let flag = { app.prefs.lock().unwrap_or_else(|e| e.into_inner()).flag(&format!("snd_{}", kind), true) };
     if !flag { return; }
     beep(app, kind);
-    if let Some(w) = app.win.lock().unwrap().as_ref() {
+    if let Some(w) = app.win.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
         let _ = w.request_user_attention(Some(tauri::UserAttentionType::Informational));
     }
     let _ = (title, text);
 }
 
 fn core_path_of(app: &App) -> PathBuf {
-    let cp = app.prefs.lock().unwrap().get("corePath");
+    let cp = app.prefs.lock().unwrap_or_else(|e| e.into_inner()).get("corePath");
     if !cp.is_empty() && Path::new(&cp).exists() { PathBuf::from(cp) } else { app.core_exe.clone() }
 }
 
@@ -1362,7 +1379,7 @@ fn apply_app_update(app: Arc<App>) {
             }
             drop(f);
             let _ = Command::new(&dst).spawn();
-            if let Some(h) = app.handle.lock().unwrap().clone() { h.exit(0); }
+            if let Some(h) = app.handle.lock().unwrap_or_else(|e| e.into_inner()).clone() { h.exit(0); }
             Ok(())
         })();
         if let Err(e) = res { app.emit("update", json!({"error": e})); }
@@ -1406,9 +1423,9 @@ fn apply_core_update(app: Arc<App>) {
             let bin = dir.join("opencode.exe");
             if !bin.exists() { return Err("opencode.exe не найден в архиве".into()); }
             let _ = fs::write(dir.join("version"), &tag);
-            { let mut p = app.prefs.lock().unwrap(); p.put("corePath", bin.to_string_lossy().to_string()); p.put("coreTag", tag.clone()); }
+            { let mut p = app.prefs.lock().unwrap_or_else(|e| e.into_inner()); p.put("corePath", bin.to_string_lossy().to_string()); p.put("coreTag", tag.clone()); }
             app.emit("update", json!({"coreDone": tag}));
-            app.core.lock().unwrap().ready = false;
+            app.core.lock().unwrap_or_else(|e| e.into_inner()).ready = false;
             app.emit("server", json!({"ready": false}));
             stop_active_server(&app);
             let uid = app.uid();
@@ -1559,14 +1576,14 @@ fn local_model_run(app: Arc<App>, id: String, kind: String, extra: Vec<String>) 
             .args(["-m", &dst.to_string_lossy(), "--host", "127.0.0.1", "--port", "18592", "--alias", &kind, "--api-key", &key, "-c", "16384", "-np", "1", "--jinja"])
             .current_dir(&eng_dir).stdout(Stdio::null()).stderr(Stdio::null()).stdin(Stdio::null()).spawn();
         match child {
-            Ok(c) => { *app.lm.lock().unwrap() = Some(c); }
+            Ok(c) => { *app.lm.lock().unwrap_or_else(|e| e.into_inner()) = Some(c); }
             Err(e) => { report("error", &format!("llama-server: {}", e), None); return; }
         }
         for _ in 0..180 {
             if app.lm_gen.load(std::sync::atomic::Ordering::Relaxed) != gen { return; }
             let ok = ureq::get("http://127.0.0.1:18592/health").set("Authorization", &format!("Bearer {}", key)).timeout(Duration::from_secs(2)).call().is_ok();
             if ok { report("ready", "", Some(&key)); return; }
-            let exited = { app.lm.lock().unwrap().as_mut().map(|c| c.try_wait().ok().flatten().is_some()).unwrap_or(true) };
+            let exited = { app.lm.lock().unwrap_or_else(|e| e.into_inner()).as_mut().map(|c| c.try_wait().ok().flatten().is_some()).unwrap_or(true) };
             if exited { report("error", "llama-server завершился при запуске", None); return; }
             thread::sleep(Duration::from_secs(1));
         }
@@ -1576,7 +1593,7 @@ fn local_model_run(app: Arc<App>, id: String, kind: String, extra: Vec<String>) 
 
 fn local_model_stop(app: &Arc<App>) {
     app.lm_gen.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-    if let Some(mut c) = app.lm.lock().unwrap().take() { let _ = c.kill(); let _ = c.wait(); }
+    if let Some(mut c) = app.lm.lock().unwrap_or_else(|e| e.into_inner()).take() { let _ = c.kill(); let _ = c.wait(); }
 }
 
 // ---------------------------------------------------------------- main
@@ -1654,7 +1671,7 @@ fn handle_conn(app: Arc<App>, stream: std::net::TcpStream) -> std::io::Result<()
         match path.as_str() {
             "/_rpc/claim" => {
                 let key: String = (0..24).map(|_| format!("{:02x}", rand::random::<u8>())).collect();
-                *app.rpc_key.lock().unwrap() = key.clone();
+                *app.rpc_key.lock().unwrap_or_else(|e| e.into_inner()) = key.clone();
                 let methods = ["state","start","restartServer","resetConfig","readLog","isOnline","ls","fs","readText","writeText","cfgRead","cfgWrite","copy","pasteText","openLink","openApp","signIn","signInGuest","signInEmail","signOut","setFlag","notify","testSound","setVoiceChatActive","setImmersive","insets","immersiveOn","setTheme","minimize","http","extHttp","drop","sseStart","sseStop","wsOpen","wsSend","wsClose","preparePreview","pickFile","pickPath","ttsSelect","ttsStatus","ttsPrepare","ttsSpeak","ttsStop","ttsDelete","startVoiceInput","stopVoiceInput","cancelVoiceInput","localModel","checkUpdates","applyAppUpdate","applyCoreUpdate","cacheMediaImage","saveMediaImage","shareImage","share","install","resetInstall","grant"];
                 let out = json!({"key": key, "methods": methods.to_vec()}).to_string();
                 respond(stream, 200, "application/json", out.as_bytes())
@@ -1662,7 +1679,7 @@ fn handle_conn(app: Arc<App>, stream: std::net::TcpStream) -> std::io::Result<()
             "/_rpc/run" => {
                 let v: Value = serde_json::from_str(&body).unwrap_or(json!({}));
                 let key = v["key"].as_str().unwrap_or("").to_string();
-                let valid = { let k = app.rpc_key.lock().unwrap(); !k.is_empty() && *k == key };
+                let valid = { let k = app.rpc_key.lock().unwrap_or_else(|e| e.into_inner()); !k.is_empty() && *k == key };
                 let out = if !valid { "{}".to_string() } else {
                     let name = v["name"].as_str().unwrap_or("");
                     let args: Vec<Value> = v["args"].as_array().cloned().unwrap_or_default();
@@ -1689,7 +1706,7 @@ fn handle_conn(app: Arc<App>, stream: std::net::TcpStream) -> std::io::Result<()
                     "tts:started" => {
                         let gen = v["payload"]["gen"].as_u64().unwrap_or(0);
                         let id = v["payload"]["id"].as_u64().unwrap_or(0);
-                        if app.tts.lock().unwrap().gen == gen { app.emit("tts_chunk", json!({"id": id})); }
+                        if app.tts.lock().unwrap_or_else(|e| e.into_inner()).gen == gen { app.emit("tts_chunk", json!({"id": id})); }
                     }
                     "tts:done" => { app.emit("tts_level", json!({"level": 0.0})); app.emit("tts_state", json!({"state": "idle"})); }
                     _ => {}
@@ -1717,7 +1734,7 @@ fn sse_stream(app: Arc<App>, mut out: std::net::TcpStream) -> std::io::Result<()
     out.write_all(b"retry: 1500\n\n")?;
     out.flush()?;
     let (tx, rx): (Sender<String>, Receiver<String>) = mpsc::channel();
-    app.subs.lock().unwrap().push(tx);
+    app.subs.lock().unwrap_or_else(|e| e.into_inner()).push(tx);
     loop {
         match rx.recv_timeout(Duration::from_secs(25)) {
             Ok(line) => { if out.write_all(line.as_bytes()).is_err() || out.flush().is_err() { break; } }
@@ -1729,7 +1746,7 @@ fn sse_stream(app: Arc<App>, mut out: std::net::TcpStream) -> std::io::Result<()
 }
 
 fn win_ctl(app: &Arc<App>, ch: &str) {
-    if let Some(w) = app.win.lock().unwrap().as_ref() {
+    if let Some(w) = app.win.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
         match ch {
             "win:maximize" => { if w.is_maximized().unwrap_or(false) { let _ = w.unmaximize(); } else { let _ = w.maximize(); } }
             "win:minimize" => { let _ = w.minimize(); }
@@ -1806,7 +1823,7 @@ fn main() {
             // Порт стабильный (prefs "uiport"): origin постоянный, значит localStorage
             // (ник, кэш чатов, настройки UI) переживает перезапуск приложения.
             let (listener, port) = {
-                let saved: u16 = st.prefs.lock().unwrap().get("uiport").parse().unwrap_or(0);
+                let saved: u16 = st.prefs.lock().unwrap_or_else(|e| e.into_inner()).get("uiport").parse().unwrap_or(0);
                 let mut bound = None;
                 if saved != 0 {
                     if let Ok(l) = std::net::TcpListener::bind(("127.0.0.1", saved)) {
@@ -1819,7 +1836,7 @@ fn main() {
                     None => {
                         let l = std::net::TcpListener::bind("127.0.0.1:0").map_err(|e| format!("ui server: {}", e))?;
                         let p = l.local_addr().map_err(|e| e.to_string())?.port();
-                        st.prefs.lock().unwrap().put("uiport", p.to_string());
+                        st.prefs.lock().unwrap_or_else(|e| e.into_inner()).put("uiport", p.to_string());
                         (l, p)
                     }
                 }
@@ -1834,14 +1851,14 @@ fn main() {
                 .inner_size(1280.0, 820.0)
                 .min_inner_size(1024.0, 640.0)
                 .build()?;
-            *st.win.lock().unwrap() = Some(win);
-            *st.handle.lock().unwrap() = Some(app.handle().clone());
+            *st.win.lock().unwrap_or_else(|e| e.into_inner()) = Some(win);
+            *st.handle.lock().unwrap_or_else(|e| e.into_inner()) = Some(app.handle().clone());
 
             // фоновый watchdog: одно событие 'server' каждые 5с, пока ядро готово
             let st3 = st.clone();
             thread::spawn(move || loop {
                 thread::sleep(Duration::from_secs(5));
-                let ready = { st3.core.lock().unwrap().ready };
+                let ready = { st3.core.lock().unwrap_or_else(|e| e.into_inner()).ready };
                 if ready { st3.emit("server", json!({"ready": true})); }
             });
             Ok(())
