@@ -91,9 +91,15 @@ O.confirm=(title,msg,ok,danger)=>new Promise(res=>{let done=false;
 O.ask=(title,label,val,multiline)=>new Promise(res=>{let done=false;
   const inp=multiline?h('textarea',{rows:6,class:'mono'}):h('input',{type:'text'});inp.value=val||'';
   const fin=v=>{if(done)return;done=true;s.close();res(v)};
+  // Enter подтверждает (в многострочном — Ctrl+Enter), Shift+Enter вставляет перенос
+  inp.addEventListener('keydown',e=>{
+    if(e.key!=='Enter'||e.isComposing||e.keyCode===229)return;
+    if(multiline?(!e.ctrlKey&&!e.metaKey):e.shiftKey)return;
+    e.preventDefault();fin(inp.value);
+  });
   const s=O.sheet(title,h('div',null,h('div',{class:'field'},label?h('label',null,label):null,inp),h('div',{style:{display:'flex',gap:'8px'}},
     h('button',{class:'btn grow',onclick:()=>fin(null)},O.tr('Cancel','Отмена')),h('button',{class:'btn pri grow',onclick:()=>fin(inp.value)},O.tr('OK','ОК')))),{hud:true,onClose:()=>{if(!done){done=true;res(null)}}});
-  setTimeout(()=>inp.focus(),200)});
+  setTimeout(()=>{inp.focus();if(!multiline){try{inp.select()}catch(e){}}},200)});
 
 O.actions=(title,items)=>{const s=O.sheet(title,h('div',null,items.filter(Boolean).map(it=>h('button',{class:'settings-row',onclick:()=>{s.close();it.fn()}},
   O.icon(it.icon||'dots'),h('div',{class:'settings-row-text'},h('b',{class:it.danger?'err':''},it.label),it.sub?h('span',null,it.sub):null)))),{hud:true});return s};
