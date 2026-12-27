@@ -52,4 +52,17 @@
   }
   window.addEventListener('error',function(e){ report('error',(e&&e.message)+' '+(e&&e.filename)+':'+(e&&e.lineno)+'\n'+(e&&e.error&&e.error.stack||'')) });
   window.addEventListener('unhandledrejection',function(e){ report('rejection',(e&&e.reason&&(e.reason.stack||e.reason.message))||String(e&&e.reason)) });
+
+  // перф-диагностика: зависшие кадры рендерера (>300 мс) — в startup.log, не больше 30 записей
+  try{
+    var slow=0;
+    if(window.PerformanceObserver){
+      new PerformanceObserver(function(list){
+        var es=list.getEntries();
+        for(var i=0;i<es.length;i++){
+          if(es[i].duration>300&&slow<30){ slow++; report('longtask',Math.round(es[i].duration)+'ms '+Math.round(es[i].startTime)+'ms'); }
+        }
+      }).observe({entryTypes:['longtask']});
+    }
+  }catch(e){}
 })();

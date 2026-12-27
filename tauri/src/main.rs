@@ -691,10 +691,12 @@ fn url_decode(s: &str) -> String {
 }
 
 fn url_encode(s: &str) -> String {
+    // только unreserved-символы RFC 3986: обратный слэш Windows-пути обязан стать %5C,
+    // иначе ядро (Bun) не отвечает на запрос с «сырым» directory= (провайдер висел на «Загрузка…», файлы не грузились)
     let mut out = String::new();
     for &c in s.as_bytes() {
         match c {
-            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' | b':' | b'\\' | b'/' => out.push(c as char),
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => out.push(c as char),
             _ => out.push_str(&format!("%{:02X}", c)),
         }
     }
@@ -1709,6 +1711,16 @@ fn handle_conn(app: Arc<App>, stream: std::net::TcpStream) -> std::io::Result<()
                         if app.tts.lock().unwrap_or_else(|e| e.into_inner()).gen == gen { app.emit("tts_chunk", json!({"id": id})); }
                     }
                     "tts:done" => { app.emit("tts_level", json!({"level": 0.0})); app.emit("tts_state", json!({"state": "idle"})); }
+                    "log" => {
+                        // диагностика из preload/desktop.js (каналы окна, сборка панелей)
+                        let kind = v["payload"]["kind"].as_str().unwrap_or("ld");
+                        let detail = v["payload"]["detail"].as_str().unwrap_or("");
+                        let line = format!("{} {}: {}\n", chrono::Utc::now().format("%Y-%m-%dT%H:%M:%SZ"), kind, detail.replace(['\r', '\n'], " "));
+                        use std::io::Write as _;
+                        if let Ok(mut fh) = fs::OpenOptions::new().create(true).append(true).open(app.data_dir.join("startup.log")) {
+                            let _ = fh.write_all(line.as_bytes());
+                        }
+                    }
                     _ => {}
                 }
                 respond(stream, 200, "application/json", b"{}")

@@ -27,9 +27,14 @@
     st.textContent=[
       'html[data-liry-pc][data-theme]{',
       '  --sai-t:34px !important;',
-      '  --pc-rail:0px; --pc-sess:272px; --pc-files:256px; --pc-side:380px;',
+      '  --pc-rail:0px; --pc-sess:clamp(204px,16vw,264px); --pc-files:clamp(188px,15vw,244px); --pc-side:clamp(280px,24vw,384px);',
       '  --pc-ease:cubic-bezier(.2,.7,.2,1);',
       '}',
+      'html[data-liry-pc][data-theme] *{scrollbar-width:thin;scrollbar-color:var(--line) transparent}',
+      '@keyframes pcInL{from{opacity:0;transform:translateX(-14px)}to{opacity:1;transform:none}}',
+      '@keyframes pcInR{from{opacity:0;transform:translateX(14px)}to{opacity:1;transform:none}}',
+      '@keyframes pcFade{from{opacity:0}to{opacity:1}}',
+      '@keyframes pcRise{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}',
       'html[data-liry-pc][data-theme][data-pc-files="0"]{--pc-files:0px}',
       'html[data-liry-pc][data-theme][data-pc-side="0"]{--pc-side:0px}',
       // Tauri: нативный заголовок окна, отступ под кнопки окна не нужен
@@ -41,29 +46,49 @@
 
       // зона перетаскивания окна — отдельная полоска под кнопками окна
       'html[data-liry-pc][data-theme] #pc-drag{position:fixed;top:0;left:0;right:0;height:34px;z-index:5;-webkit-app-region:drag;pointer-events:auto}',
-      'html[data-liry-pc][data-theme] #top.liry-top{pointer-events:none;left:calc(var(--pc-rail) + var(--pc-sess) + var(--pc-files));right:var(--pc-side);transition:left .28s var(--pc-ease),right .28s var(--pc-ease)}',
+      'html[data-liry-pc][data-theme] #top.liry-top{pointer-events:none;left:calc(var(--pc-rail) + var(--pc-sess) + var(--pc-files));right:var(--pc-side)}',
       'html[data-liry-pc][data-theme] #top.liry-top>*{pointer-events:auto}',
+      // центральный слот Лири не должен перехватывать клики у кнопок справа
+      'html[data-liry-pc][data-theme] .liry-slot{pointer-events:none !important}',
+      'html[data-liry-pc][data-theme] .liry{pointer-events:auto}',
       'html[data-liry-pc][data-theme] #top .top-left-box{display:none}',
-      'html[data-liry-pc][data-theme] #top .top-right-pill{-webkit-app-region:no-drag}',
+      'html[data-liry-pc][data-theme] #top .top-right-pill{-webkit-app-region:no-drag;position:relative;z-index:5}',
       'html[data-liry-pc][data-theme][data-pc-side="0"]:not(.pc-fullscreen) #top .top-right-pill{margin-right:150px}',
       'html[data-liry-pc][data-theme].pc-fullscreen #top .top-right-pill{margin-right:8px}',
-      'html[data-liry-pc][data-theme] #banner{left:calc(var(--pc-rail) + var(--pc-sess) + var(--pc-files));right:var(--pc-side);transition:left .28s var(--pc-ease),right .28s var(--pc-ease)}',
+      // в Tauri заголовок окна нативный — отступ под кнопки окна не нужен
+      'html[data-liry-tauri][data-theme] #top .top-right-pill{margin-right:0 !important}',
+      'html[data-liry-pc][data-theme] #banner{left:calc(var(--pc-rail) + var(--pc-sess) + var(--pc-files));right:var(--pc-side)}',
 
       // рейка убрана (как в мокапе): навигация — через «Ещё» и сайдбар
       'html[data-liry-pc][data-theme] #bottom-bar{display:none !important}',
 
       // сетка: [сессии | иерархия | чат | команды]
-      'html[data-liry-pc][data-theme] #main{display:grid !important;grid-template-columns:var(--pc-sess) var(--pc-files) minmax(0,1fr) var(--pc-side);grid-template-rows:minmax(0,1fr);margin-left:var(--pc-rail);height:100%;width:100%;transition:grid-template-columns .28s var(--pc-ease)}',
-      'html[data-liry-pc][data-theme] #pc-sessions{grid-column:1;grid-row:1;min-width:0;display:flex;flex-direction:column;overflow:hidden;border-right:1px solid var(--line);padding:46px 16px 14px}',
-      'html[data-liry-pc][data-theme] #pane-files{grid-column:2;grid-row:1;display:flex !important;min-width:0;min-height:0;overflow:hidden;border-right:1px solid var(--line);padding-top:46px !important}',
+      'html[data-liry-pc][data-theme] #main{display:grid !important;grid-template-columns:var(--pc-sess) var(--pc-files) minmax(0,1fr) var(--pc-side);grid-template-rows:minmax(0,1fr);margin-left:var(--pc-rail);height:100%;width:100%}',
+      'html[data-liry-pc][data-theme] #pc-sessions{grid-column:1;grid-row:1;min-width:0;display:flex;flex-direction:column;overflow:hidden;border-right:1px solid var(--line);padding:46px 14px 14px;animation:pcFade .22s ease both}',
+      'html[data-liry-pc][data-theme] #pane-files{grid-column:2;grid-row:1;display:flex !important;flex-direction:column !important;align-items:stretch !important;width:auto !important;max-width:none !important;min-width:0;min-height:0;overflow:hidden;border-right:1px solid var(--line);padding-top:40px !important;animation:pcInL .24s var(--pc-ease) both}',
+      'html[data-liry-pc][data-theme] #pane-files>*{width:100% !important;max-width:100% !important;min-width:0}',
       'html[data-liry-pc][data-theme][data-pc-files="0"] #pane-files{display:none !important}',
-      'html[data-liry-pc][data-theme] #pane-chat{grid-column:3;grid-row:1;display:flex !important;min-width:0;min-height:0}',
+      'html[data-liry-pc][data-theme] #pane-chat{grid-column:3;grid-row:1;display:flex !important;min-width:0;min-height:0;overflow:hidden}',
       'html[data-liry-pc][data-theme] #pane-news{grid-column:3;grid-row:1;min-width:0;min-height:0;display:none !important}',
       'html[data-liry-pc][data-theme][data-tab="news"] #pane-news{display:flex !important}',
       'html[data-liry-pc][data-theme][data-tab="news"] #pane-chat{display:none !important}',
-      'html[data-liry-pc][data-theme] #pane-side{grid-column:4;grid-row:1;display:flex !important;flex-direction:column !important;align-items:stretch !important;width:auto !important;max-width:none !important;min-width:0;min-height:0;overflow:hidden;border-left:1px solid var(--line);padding-top:10px !important}',
+      'html[data-liry-pc][data-theme] #pane-side{grid-column:4;grid-row:1;display:flex !important;flex-direction:column !important;align-items:stretch !important;width:auto !important;max-width:none !important;min-width:0;min-height:0;overflow:hidden;border-left:1px solid var(--line);padding-top:10px !important;animation:pcInR .24s var(--pc-ease) both}',
       'html[data-liry-pc][data-theme][data-pc-side="0"] #pane-side{display:none !important}',
       'html[data-liry-pc][data-theme] #pane-side>*{width:100% !important;max-width:100% !important;min-width:0}',
+
+      // иерархия файлов: компактная десктопная колонка на всю высоту (не мобильный вид)
+      'html[data-liry-pc][data-theme] #pane-files .pane-h{padding:0 8px 6px !important;min-height:0 !important;gap:2px;border:0 !important}',
+      'html[data-liry-pc][data-theme] #pane-files .pane-h b,html[data-liry-pc][data-theme] #pane-files .pane-h .t{font:700 13.5px var(--lc-font,inherit) !important;letter-spacing:0 !important}',
+      'html[data-liry-pc][data-theme] #pane-files .pane-h .ibtn{width:26px;height:26px;padding:0;border-radius:8px;flex:none}',
+      'html[data-liry-pc][data-theme] #pane-files .pane-h .ibtn .ic{width:14px;height:14px}',
+      'html[data-liry-pc][data-theme] #pane-files .files-path-bar{margin:2px 8px 8px !important;padding:4px 6px 4px 10px !important;border-radius:10px !important;min-height:0}',
+      'html[data-liry-pc][data-theme] #pane-files .files-path-inp{font-size:12px !important;padding:2px 0 !important}',
+      'html[data-liry-pc][data-theme] #pane-files .files-path-bar .btn{padding:2px 9px !important;font-size:11.5px !important;border-radius:7px !important}',
+      'html[data-liry-pc][data-theme] #tree{padding:0 6px 10px !important}',
+      'html[data-liry-pc][data-theme] #tree .tn,html[data-liry-pc][data-theme] #tree .modern-tree .li{min-height:30px !important;padding:4px 8px !important;border-radius:8px !important;margin:0 !important;font-size:13px !important;gap:6px !important}',
+      'html[data-liry-pc][data-theme] #tree .tn .ic,html[data-liry-pc][data-theme] #tree .modern-tree .li .ic{width:15px;height:15px;flex:none}',
+      'html[data-liry-pc][data-theme] #pane-files .files-search-wrap{margin:0 8px 6px;padding:2px 6px;border-radius:10px}',
+      'html[data-liry-pc][data-theme] #pane-files .files-search-inp{font-size:12.5px;height:26px}',
       // правая панель не должна обрезать вкладки и командную строку
       'html[data-liry-pc][data-theme] #pane-side :is(.tsub,.cmdline,#side-tabs){flex-wrap:nowrap !important;gap:6px;min-width:0;max-width:100%}',
       'html[data-liry-pc][data-theme] #pane-side :is(.tsub,#side-tabs) button{min-width:0;white-space:nowrap}',
@@ -73,19 +98,29 @@
       'html[data-liry-pc][data-theme] #pane-side :is(#agentlog,#xwrap){margin:0 12px !important}',
       'html[data-liry-pc][data-theme] #top .top-right-pill{margin-left:auto}',
 
-      // чат по центру, читаемая колонка
-      'html[data-liry-pc][data-theme] #msgs{max-width:900px;margin:0 auto;width:100%}',
-      'html[data-liry-pc][data-theme] #composer{max-width:900px;margin:0 auto;width:100%}',
+      // чат по центру, читаемая колонка; ничего не обрезается при открытых панелях
+      'html[data-liry-pc][data-theme] #msgs{max-width:920px;margin:0 auto;width:100%;overflow-x:hidden}',
+      'html[data-liry-pc][data-theme] #composer{max-width:920px;margin:0 auto;width:100%}',
+      'html[data-liry-pc][data-theme] #msgs .empty.hub{padding:0 14px 6px !important}',
+      'html[data-liry-pc][data-theme] .hub-title{font-size:clamp(22px,2.2vw,30px) !important;line-height:1.15;overflow-wrap:anywhere}',
+      'html[data-liry-pc][data-theme] .hub-sub{font-size:clamp(14px,1.2vw,17px) !important}',
+      'html[data-liry-pc][data-theme] .hub-grid{grid-template-columns:repeat(auto-fit,minmax(150px,1fr)) !important;gap:10px}',
+      'html[data-liry-pc][data-theme] .hub-card{transition:transform .16s var(--pc-ease),background .16s}',
+      'html[data-liry-pc][data-theme] .hub-card:hover{transform:translateY(-2px) !important}',
+      'html[data-liry-pc][data-theme] .hub-card:active{transform:scale(.96) !important}',
+      'html[data-liry-pc][data-theme] #pane-chat :is(.msg,.cbox,.hub-hello){animation:pcRise .22s ease both}',
 
       // сессии (как в мокапе: поиск, чёрная кнопка, профиль внизу)
       'html[data-liry-pc][data-theme] .pc-s-search{display:flex;align-items:center;gap:8px;padding:9px 12px;border-radius:999px;background:var(--bg2);color:var(--mut);font:500 13px var(--lc-font,inherit);margin-bottom:10px}',
       'html[data-liry-pc][data-theme] .pc-s-search input{flex:1;min-width:0;border:0;background:none;color:var(--fg);font:500 13px var(--lc-font,inherit);outline:none}',
-      'html[data-liry-pc][data-theme] .pc-s-new{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;padding:11px 12px;border-radius:999px;border:0;background:#111;color:#fff;font:600 13px var(--lc-font,inherit);cursor:pointer;margin-bottom:10px}',
+      'html[data-liry-pc][data-theme] .pc-s-new{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;padding:11px 12px;border-radius:999px;border:0;background:#111;color:#fff;font:600 13px var(--lc-font,inherit);cursor:pointer;margin-bottom:10px;transition:transform .14s var(--pc-ease),background .16s}',
       'html[data-liry-pc][data-theme] .pc-s-new:hover{background:#000}',
+      'html[data-liry-pc][data-theme] .pc-s-new:active{transform:scale(.97)}',
       'html[data-liry-pc][data-theme] .pc-s-list{flex:1;min-height:0;overflow-y:auto;display:flex;flex-direction:column;gap:2px;padding:2px 0}',
       'html[data-liry-pc][data-theme] .pc-s-day{font-size:10.5px;letter-spacing:.08em;color:var(--mut);padding:10px 10px 4px;text-transform:uppercase}',
-      'html[data-liry-pc][data-theme] .pc-sess{display:flex;align-items:center;gap:8px;width:100%;padding:9px 10px;border:0;border-radius:10px;background:none;color:var(--fg);font:500 13px var(--lc-font,inherit);cursor:pointer;text-align:left}',
-      'html[data-liry-pc][data-theme] .pc-sess:hover{background:var(--bg3)}',
+      'html[data-liry-pc][data-theme] .pc-sess{display:flex;align-items:center;gap:8px;width:100%;padding:9px 10px;border:0;border-radius:10px;background:none;color:var(--fg);font:500 13px var(--lc-font,inherit);cursor:pointer;text-align:left;transition:background .15s,transform .15s var(--pc-ease)}',
+      'html[data-liry-pc][data-theme] .pc-sess:hover{background:var(--bg3);transform:translateX(2px)}',
+      'html[data-liry-pc][data-theme] .pc-sess:active{transform:scale(.98)}',
       'html[data-liry-pc][data-theme] .pc-sess.on{background:var(--bg3);font-weight:600}',
       'html[data-liry-pc][data-theme] .pc-sess span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
       'html[data-liry-pc][data-theme] .pc-sess .pc-dot{flex:none;width:7px;height:7px;border-radius:50%;background:var(--acc)}',
@@ -111,6 +146,12 @@
 
       // кнопки панелей в шапке
       'html[data-liry-pc][data-theme] .pc-tgl.on{color:var(--acc) !important}',
+      'html[data-liry-pc][data-theme] .pc-tgl{transition:transform .16s var(--pc-ease),color .18s,background .18s}',
+      'html[data-liry-pc][data-theme] .pc-tgl:active{transform:scale(.88)}',
+      'html[data-liry-pc][data-theme] .liry{transition:transform .2s var(--pc-ease)}',
+      'html[data-liry-pc][data-theme] .liry:hover{transform:scale(1.04)}',
+      // лёгкий намёк на анимацию появления терминала/консоли
+      'html[data-liry-pc][data-theme] #agentlog>*,html[data-liry-pc][data-theme] #xwrap>*{animation:pcRise .18s ease both}',
     ].join('\n');
     document.head.append(st);
 
@@ -183,6 +224,21 @@
       }
       const redraw=()=>{if(!raf)raf=requestAnimationFrame(draw)};
       if(O.bus&&O.bus.on){['sessions','status','open','session'].forEach(e=>O.bus.on(e,redraw))}
+      // иерархия файлов должна быть заполнена сразу, а не пустым белым столбцом
+      if(O.refreshFiles){
+        const rf=()=>{if(S.dir){try{O.refreshFiles(false)}catch(e){}}};
+        if(O.bus&&O.bus.on)['open','files','session'].forEach(e=>O.bus.on(e,rf));
+        if(window.OCM&&O.on)O.on('server',rf);
+        // ядро могло быть ещё не готово на первом запросе — добираем до 10 раз, пока дерево пустое
+        let tries=0;
+        const tick=setInterval(()=>{
+          tries++;
+          const tree=O.$('#tree');
+          if(tries>10||(tree&&tree.children.length)){clearInterval(tick);return}
+          rf();
+        },1500);
+        setTimeout(rf,600);
+      }
       draw();
       return true;
     }
