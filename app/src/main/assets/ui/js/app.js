@@ -2,6 +2,7 @@
 const O=window.OCM,h=O.h,S=O.S,api=O.api,bus=O.bus;
 let built=false,tab='chat',sideTab='term',T={},P={},B={},SP={},SB={};
 const wide=()=>innerWidth>=820;
+const SIDE_TABS=['term','changes','context','mcp'];
 
 O.tr=(en,ru)=>(O.store.get('lang','ru')==='en'?en:ru);
 
@@ -36,11 +37,15 @@ function build(){
   P.news=h('div',{id:'pane-news',class:'pane'});
   P.side=h('div',{id:'pane-side',class:'pane'});
 
-  SP.term=h('div',{class:'side-pane'});
-  SP.changes=h('div',{class:'side-pane'});
+  SP.term=h('div',{class:'side-pane',id:'sp-term'});
+  SP.changes=h('div',{class:'side-pane',id:'sp-changes'});
+  SP.context=h('div',{class:'side-pane',id:'sp-context'});
+  SP.mcp=h('div',{class:'side-pane',id:'sp-mcp'});
   SB.term=h('button',{onclick:()=>O.setTab('term')},O.tr('Terminal','Терминал'));
   SB.changes=h('button',{onclick:()=>O.setTab('changes')},O.tr('Changes','Изменения'));
-  P.side.append(h('div',{id:'side-tabs'},SB.term,SB.changes),SP.term,SP.changes);
+  SB.context=h('button',{onclick:()=>O.setTab('context')},O.tr('Context','Контекст'));
+  SB.mcp=h('button',{onclick:()=>O.setTab('mcp')},'MCP');
+  P.side.append(h('div',{id:'side-tabs'},SB.term,SB.changes,SB.context,SB.mcp),SP.term,SP.changes,SP.context,SP.mcp);
 
   const main=h('div',{id:'main'},P.files,P.chat,P.news,P.side);
 
@@ -110,11 +115,15 @@ function layout(){
   P.files.classList.toggle('show',!w&&tab==='files');
   P.chat.classList.toggle('show',!w&&tab==='chat');
   P.news.classList.toggle('show',!w&&tab==='news');
-  P.side.classList.toggle('show',!w&&(tab==='term'||tab==='changes'));
+  P.side.classList.toggle('show',!w&&SIDE_TABS.includes(tab));
   SP.term.classList.toggle('show',sideTab==='term');
   SP.changes.classList.toggle('show',sideTab==='changes');
+  SP.context.classList.toggle('show',sideTab==='context');
+  SP.mcp.classList.toggle('show',sideTab==='mcp');
   SB.term.classList.toggle('on',sideTab==='term');
   SB.changes.classList.toggle('on',sideTab==='changes');
+  SB.context.classList.toggle('on',sideTab==='context');
+  SB.mcp.classList.toggle('on',sideTab==='mcp');
   if(B.tabs)B.tabs.chat.classList.toggle('active',tab==='chat');
   syncTabs();
   if(O.moveLens)O.moveLens();
@@ -123,14 +132,16 @@ function layout(){
 
 O.getTab=()=>tab;
 O.setTab=t=>{
-  if(t!=='news'&&t!=='chat'&&t!=='files'&&t!=='term'&&t!=='changes')return;
+  if(t!=='news'&&t!=='chat'&&t!=='files'&&t!=='term'&&t!=='changes'&&t!=='context'&&t!=='mcp')return;
   tab=t;
-  if(t==='term'||t==='changes')sideTab=t;
+  if(SIDE_TABS.includes(t))sideTab=t;
   layout();
   if(t==='chat'&&S.sid&&O.markSessionRead)O.markSessionRead(S.sid);
   if(t==='files')O.refreshFiles(false);
   if(t==='changes')O.refreshChanges();
   if(t==='news'&&O.refreshNews)O.refreshNews();
+  if(t==='context'&&O.renderContextTab)O.renderContextTab();
+  if(t==='mcp'&&O.renderMcpTab)O.renderMcpTab();
 };
 
 O.calcSessionTokens=sid=>{

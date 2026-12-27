@@ -3104,3 +3104,75 @@ a:hover {
 .effort-sw-t{display:flex;flex-direction:column;gap:1px;font:600 12.5px var(--lc-font,inherit)}
 .effort-sw-t i{font:450 10.5px var(--lc-font,inherit);color:var(--mut);font-style:normal;display:block;margin-top:1px}
 .effort-sw .sw{flex:none}
+
+/* ---------- вкладка «Контекст» (расход токенов, стиль opencode × Liry) ---------- */
+.cx-head{display:flex;align-items:baseline;gap:6px;flex-wrap:wrap;padding:2px 2px 0}
+.cx-big b{font:800 22px var(--lc-font,inherit)}
+.cx-big span{color:var(--mut);font-size:12px}
+.cx-sub{color:var(--mut);font-size:11.5px;margin-left:auto}
+.cx-bar{height:6px;border-radius:3px;background:var(--bg3);overflow:hidden;margin:10px 0 4px}
+.cx-bar i{display:block;height:100%;width:0;background:linear-gradient(90deg,var(--fg),color-mix(in srgb,var(--fg) 55%,transparent));transition:width .5s cubic-bezier(.2,.9,.25,1)}
+.cx-sec{font:600 11px var(--lc-font,inherit);letter-spacing:.06em;text-transform:uppercase;color:var(--mut);margin:12px 0 8px}
+.cx-cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:8px}
+.cx-card{display:flex;flex-direction:column;gap:4px;padding:10px 12px;border-radius:14px;background:var(--bg2);border:1px solid var(--line);animation:pcRise .3s ease both}
+.cx-card b{font:600 12.5px var(--lc-font,inherit)}
+.cx-card em{font:500 11px var(--lc-font,inherit);color:var(--mut);font-style:normal}
+.cx-dot{width:8px;height:8px;border-radius:50%;display:inline-block}
+.cx-chart{display:flex;align-items:flex-end;gap:3px;height:64px;padding:8px;border-radius:14px;background:var(--bg2);border:1px solid var(--line)}
+.cx-chart i{flex:1;min-width:3px;background:var(--fg);border-radius:3px 3px 0 0;opacity:.85;transition:height .5s cubic-bezier(.2,.9,.25,1)}
+.cx-rows{display:flex;flex-direction:column;gap:4px}
+.cx-row{display:flex;align-items:center;gap:8px;padding:7px 10px;border-radius:12px;background:var(--bg2);animation:pcRise .3s ease both}
+.cx-row span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12.5px}
+.cx-mini{flex:none;width:90px;height:4px;border-radius:2px;background:var(--bg3);overflow:hidden}
+.cx-mini u{display:block;height:100%;background:var(--fg);transition:width .5s ease;text-decoration:none}
+.cx-row b{flex:none;font:600 12px var(--lc-font,inherit);min-width:44px;text-align:right}
+.cx-row em{flex:none;font:500 10.5px var(--lc-font,inherit);color:var(--mut);font-style:normal;min-width:34px;text-align:right}
+.cx-row .ic{width:14px;height:14px;color:var(--mut)}
+
+/* ---------- вкладка MCP ---------- */
+.mcp-head{display:flex;align-items:center;gap:8px;padding:8px 10px}
+.mcp-head b{font:700 14px var(--lc-font,inherit)}
+.mcp-head span{color:var(--mut);font-size:11.5px;margin-left:auto}
+.mcp-head .ic{width:16px;height:16px;color:var(--mut)}
+.mcp-empty{padding:22px 14px;color:var(--mut);font-size:12.5px;line-height:1.5;text-align:center}
+.mcp-list{display:flex;flex-direction:column;gap:6px;padding:4px 2px 10px}
+.mcp-row{display:flex;align-items:center;gap:10px;padding:10px 12px;border-radius:14px;background:var(--bg2);border:1px solid var(--line);animation:pcRise .3s ease both}
+.mcp-row.on{border-color:color-mix(in srgb,var(--fg) 26%,transparent)}
+.mcp-dot{flex:none;width:9px;height:9px;border-radius:50%;background:var(--mut);transition:background .2s,box-shadow .2s}
+.mcp-dot.on{background:#fff;box-shadow:0 0 8px color-mix(in srgb,#fff 55%,transparent)}
+.mcp-txt{flex:1;min-width:0}
+.mcp-txt b{display:block;font:600 13px var(--lc-font,inherit)}
+.mcp-txt span{font-size:11px;color:var(--mut)}
+.mcp-st{flex:none;font:600 10.5px var(--lc-font,inherit);letter-spacing:.05em;text-transform:uppercase;color:var(--mut);font-style:normal}
+.mcp-st.on{color:var(--fg)}
+
+/* ---------- TPS справа от времени: просто текст с анимацией ---------- */
+.m-tps{font:600 11px var(--lc-font,inherit);color:var(--mut);opacity:0;transform:translateX(-6px);transition:opacity .22s ease,transform .25s var(--lc-spring,ease);margin-left:8px;white-space:nowrap}
+.m-tps.on{opacity:1;transform:none}
+
+/* ---------- тултипы в стиле Liry ---------- */
+.pc-tip{position:fixed;z-index:2100;pointer-events:none;max-width:320px;padding:7px 11px;border-radius:12px;background:var(--sheet,#1c1c1f);color:var(--fg,#fff);font:500 11.5px var(--lc-font,inherit);border:1px solid var(--line);box-shadow:0 10px 28px rgba(0,0,0,.2);opacity:0;transform:translateY(4px);transition:opacity .14s ease,transform .18s var(--lc-spring,ease)}
+.pc-tip.on{opacity:1;transform:none}
+
+/* ---------- анимация печатания текста ---------- */
+@keyframes pcTypeIn{from{opacity:.2;transform:translateY(4px) scale(.2)}to{opacity:1;transform:none}}
+.part.pc-type{animation:pcTypeIn .26s cubic-bezier(.2,.9,.3,1.1) both}
+
+/* ---------- карточка профиля: заметнее, снизу «Settings» ---------- */
+.pc-s-prof{padding:12px 10px !important;gap:10px !important}
+.pc-s-prof .pc-s-prof-t{flex:1;min-width:0}
+.pc-s-prof .pc-s-set{display:flex;align-items:center;gap:5px;font-size:10.5px;color:var(--mut);margin-top:3px;letter-spacing:.03em}
+.pc-s-prof .pc-s-set .ic{width:11px;height:11px}
+.pc-s-prof:hover .pc-s-set{color:var(--fg)}
+
+/* ---------- голосовой ввод: карточка в стиле Liry ---------- */
+html[data-liry-pc][data-theme] .voice-modal-card{background:linear-gradient(165deg,color-mix(in srgb,var(--fg) 5%,var(--bg2)),var(--bg2)) !important;border:1px solid var(--line) !important;border-radius:24px !important;box-shadow:0 16px 44px rgba(0,0,0,.28) !important;padding:14px 16px 12px !important}
+html[data-liry-pc][data-theme] .voice-live-pill{background:transparent !important;border:1px solid var(--line) !important;border-radius:999px !important}
+html[data-liry-pc][data-theme] .voice-rec-dot{animation:pcRecPulse 1.2s ease-in-out infinite}
+@keyframes pcRecPulse{0%,100%{box-shadow:0 0 0 0 color-mix(in srgb,#e5484d 45%,transparent)}50%{box-shadow:0 0 0 6px transparent}}
+html[data-liry-pc][data-theme] .voice-bar{background:linear-gradient(180deg,var(--fg),color-mix(in srgb,var(--fg) 35%,transparent)) !important;border-radius:3px !important;transition:height .12s ease}
+html[data-liry-pc][data-theme] .voice-bar.loud{background:var(--acc,var(--fg)) !important}
+html[data-liry-pc][data-theme] :is(.voice-btn-cancel,.voice-btn-insert){border:1px solid var(--line) !important;border-radius:999px !important;background:transparent !important;color:var(--fg) !important;padding:9px 18px !important;font:600 13px var(--lc-font,inherit) !important;transition:background .16s,transform .16s var(--pc-spring)}
+html[data-liry-pc][data-theme] :is(.voice-btn-cancel,.voice-btn-insert):hover{background:var(--bg3);transform:translateY(-1px)}
+html[data-liry-pc][data-theme] .voice-btn-send{width:46px !important;height:46px !important;border-radius:50% !important;background:var(--fg) !important;color:var(--bg) !important;box-shadow:0 6px 18px color-mix(in srgb,var(--fg) 30%,transparent);transition:transform .18s var(--pc-spring)}
+html[data-liry-pc][data-theme] .voice-btn-send:hover{transform:scale(1.08)}

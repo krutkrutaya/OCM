@@ -75,6 +75,11 @@ O.openSettings=()=>{
   body.append(group(
     setRow('sun',O.tr('Appearance','Внешний вид'),themeName,()=>O.openThemes(),'тема оформление акцент цвет шрифт стекло'),
     setRow('star',O.tr('Liry','Лири'),S.opts.anim===false?O.tr('Off','Откл'):O.tr('Animations','Анимации'),()=>O.openLirySettings(),'лири аватар анимации'),
+    setRow('code',O.tr('Text animation','Анимация текста'),O.store.get('typeAnim',true)?O.tr('On','Вкл'):O.tr('Off','Откл'),e=>{
+      const v=!O.store.get('typeAnim',true);O.store.set('typeAnim',v);
+      const val=e.currentTarget&&e.currentTarget.querySelector('.lcs-r');if(val)val.textContent=v?O.tr('On','Вкл'):O.tr('Off','Откл');
+      O.toast(v?O.tr('Text animation: on','Анимация текста: вкл'):O.tr('Text animation: off','Анимация текста: откл'),1200);
+    },'анимация текста печать печатание'),
     setRow('globe',O.tr('Language','Язык'),curLang==='en'?'English':'Русский',()=>{
       // выбор языка списком с галочкой (раньше строка молча переключала «туда-обратно»)
       const pick=code=>{

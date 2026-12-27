@@ -465,7 +465,18 @@ O.patchModelConfig=async(pid,mid,patch)=>{
   return true;
 };
 // Варианты reasoningEffort для OpenAI-совместимых провайдеров (open/low/medium/high/xhigh/max)
-const REASON_VARIANTS={low:{reasoningEffort:'low'},medium:{reasoningEffort:'medium'},high:{reasoningEffort:'high'},xhigh:{reasoningEffort:'xhigh'},max:{reasoningEffort:'max'}};
+const reasonVariantByNpm=(npm,level)=>{
+  if(String(npm||'').includes('anthropic')){
+    const budget={low:4000,medium:8000,high:16000,xhigh:32000,max:64000}[level]||8000;
+    return {thinking:{type:'enabled',budgetTokens:budget}};
+  }
+  if(String(npm||'').includes('google')){
+    const budget={low:1024,medium:4096,high:8192,xhigh:16384,max:32768}[level]||4096;
+    return {thinkingConfig:{thinkingBudget:budget}};
+  }
+  const effort={low:'low',medium:'medium',high:'high',xhigh:'high',max:'high'}[level]||'high';
+  return {reasoningEffort:effort};
+};
 O.reasoningLevels=['off','low','medium','high','xhigh','max'];
 O.variantLabel=v=>{
   if(!v)return 'Off';
@@ -483,7 +494,10 @@ O.ensureReasoningLevel=async(pid,mid,level)=>{
     return true;
   }
   if(vars[level]){O.setVariant(level);return true}
-  const merged=Object.assign({},REASON_VARIANTS,vars);
+  const prov=S.providers.find(x=>x.id===pid);
+  const npm=(prov&&prov.npm)||'';
+  const merged=Object.assign({},vars);
+  ['low','medium','high','xhigh','max'].forEach(l=>{if(!merged[l])merged[l]=reasonVariantByNpm(npm,l)});
   try{
     await O.patchModelConfig(pid,mid,{reasoning:true,variants:merged});
     O.setVariant(level);

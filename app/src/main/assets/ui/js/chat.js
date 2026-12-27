@@ -96,33 +96,32 @@ O.chatInit=root=>{
   comp=h('div',{id:'composer'},popEl,h('div',{class:'cbox'},nokeyEl,attsEl,ta,cbarRow),fileIn);
   const wrap=h('div',{class:'chat-msgs-wrap',style:{position:'relative',flex:1,minHeight:0,display:'flex',flexDirection:'column'}},msgsEl,jumpEl);
   root.append(wrap,revEl,todoEl,statusEl,dockEl,comp);
-  // ---- TPS-подсказка при наведении на сообщение: токены/сек и время работы Лири ----
-  const tpsTip=h('div',{class:'msg-tps-tip'});
-  document.body.append(tpsTip);
+  // ---- TPS при наведении на сообщение: появляется справа от времени, как обычный текст ----
   let tpsEl=null,tpsMsg=null;
-  const hideTps=()=>{tpsTip.classList.remove('on');tpsEl=null;tpsMsg=null};
+  const hideTps=()=>{if(tpsEl){tpsEl.remove();tpsEl=null}tpsMsg=null};
   msgsEl.addEventListener('mousemove',e=>{
     const el=e.target&&e.target.closest?e.target.closest('.msg'):null;
-    if(!el){hideTps();return}
-    if(el!==tpsEl){tpsEl=el;tpsMsg=null;
-      const id=el.dataset.id;const m=O.visibleMsgs(S.sid).find(x=>x.info&&x.info.id===id);
-      if(!m||m.info.role!=='assistant'||!m.info.time||!m.info.time.completed||!m.info.time.created){hideTps();return}
-      const dur=(m.info.time.completed-m.info.time.created)/1000;
-      const tok=(m.info.tokens&&(m.info.tokens.output||0))||0;
-      if(dur<0.2||tok<=0){hideTps();return}
-      tpsMsg={tps:tok/dur,dur,tok};
-      tpsTip.textContent=(tok/dur).toFixed(1)+' tok/s · '+dur.toFixed(1)+' '+O.tr('s','с')+' · '+O.fmtK(tok)+' tok';
-      tpsTip.classList.add('on');
-    }
-    if(tpsMsg){
-      // подсказка показывается под текстом ответа (а не у курсора)
-      const w=tpsTip.offsetWidth,h0=tpsTip.offsetHeight;
-      const r=el.getBoundingClientRect();
-      tpsTip.style.left=Math.max(8,Math.min(r.left+2,innerWidth-w-8))+'px';
-      tpsTip.style.top=Math.max(8,Math.min(r.bottom+2,innerHeight-h0-8))+'px';
-    }
+    if(!el||el!==tpsEl){hideTps();return}
   });
-  msgsEl.addEventListener('mouseleave',hideTps);
+  msgsEl.addEventListener('mouseover',e=>{
+    const el=e.target&&e.target.closest?e.target.closest('.msg'):null;
+    if(!el){hideTps();return}
+    if(el===tpsEl&&tpsEl.querySelector('.m-tps'))return;
+    hideTps();
+    const id=el.dataset.id;const m=O.visibleMsgs(S.sid).find(x=>x.info&&x.info.id===id);
+    if(!m||m.info.role!=='assistant'||!m.info.time||!m.info.time.completed||!m.info.time.created)return;
+    const dur=(m.info.time.completed-m.info.time.created)/1000;
+    const tok=(m.info.tokens&&(m.info.tokens.output||0))||0;
+    if(dur<0.2||tok<=0)return;
+    tpsMsg={tps:tok/dur,dur,tok};
+    const meta=el.lastChild;
+    if(!meta||!meta.classList||!meta.classList.contains('m-meta'))return;
+    tpsEl=h('span',{class:'m-tps'},(tok/dur).toFixed(1)+' tok/s · '+dur.toFixed(1)+' '+O.tr('s','с')+' · '+O.fmtK(tok)+' '+O.tr('tok','ток.'));
+    const dots=meta.querySelector('button');
+    if(dots)meta.insertBefore(tpsEl,dots);else meta.append(tpsEl);
+    requestAnimationFrame(()=>{if(tpsEl)tpsEl.classList.add('on')});
+  });
+  msgsEl.addEventListener('mouseleave',()=>hideTps());
   // ---- ползунок reasoning effort (в стиле Codex): перетаскивание/клик по шкале, реально меняет variant ----
   const effortOut=e=>{if(effortPop&&!effortPop.contains(e.target)&&!effortBtn.contains(e.target))closeEffortPop()};
   function closeEffortPop(){if(effortPop){const p=effortPop;effortPop=null;p.classList.remove('on');setTimeout(()=>{try{p.remove()}catch(_){}},180);document.removeEventListener('pointerdown',effortOut,true);effortBtn.classList.remove('on')}}
@@ -553,6 +552,11 @@ function render(el){
   O.mdInto(el,cleanText);
   splitStickers(el);
   if(O.initCustomWidgets)O.initCustomWidgets(el);
+  // анимация печатания: свежий текст «всплывает» (scale+fade), отключается в настройках
+  if(O.store.get('typeAnim',true)){
+    const grew=(el._plen||0)<cleanText.length;el._plen=cleanText.length;
+    if(grew&&cleanText.length){el.classList.remove('pc-type');void el.offsetWidth;el.classList.add('pc-type')}
+  }
   revealAfter(el);
 }
 function renderR(el,b){const p=el._p;const t=p.text||p.reasoning||p.thinking||'';const run=!(p.time&&p.time.end);

@@ -25,7 +25,7 @@
     // плавное перетекание колонок при открытии/закрытии панелей (transition живёт только во время анимации)
     const colAnim=()=>{root.classList.add('pc-cols-anim');clearTimeout(colAnim._t);colAnim._t=setTimeout(()=>root.classList.remove('pc-cols-anim'),460)};
     // ---- перетаскиваемые границы колонок (сессии | иерархия | чат | команды) с лимитами ----
-    const WLIM={sess:[180,380],files:[160,380],side:[260,560]};
+    const WLIM={sess:[180,320],files:[160,320],side:[260,460]};
     const widths={sess:Number(store.get('wSess',0))||0,files:Number(store.get('wFiles',0))||0,side:Number(store.get('wSide',0))||0};
     const clampW=(k,v)=>Math.max(WLIM[k][0],Math.min(WLIM[k][1],Math.round(v)));
     const applyWidths=()=>{
@@ -158,7 +158,8 @@
       // чат по центру, читаемая колонка; ничего не обрезается при открытых панелях.
       // композер и лента — почти на всю ширину чата (10–15 px от краёв колонки/панелей)
       'html[data-liry-pc][data-theme] #msgs{max-width:none;margin:0;width:100%;padding-left:14px;padding-right:14px;overflow-x:hidden}',
-      'html[data-liry-pc][data-theme] #composer{max-width:none;margin:0;width:100%;padding-left:12px;padding-right:12px}',
+      'html[data-liry-pc][data-theme] #composer{max-width:none;margin:0;width:100%;padding:0 8px 16px !important}',
+      'html[data-liry-pc][data-theme] #composer .cbox{width:100%}',
       'html[data-liry-pc][data-theme] #msgs .empty.hub{padding:0 14px 6px !important}',
       'html[data-liry-pc][data-theme] .hub-title{font-size:clamp(22px,2.2vw,30px) !important;line-height:1.15;overflow-wrap:anywhere}',
       'html[data-liry-pc][data-theme] .hub-sub{font-size:clamp(14px,1.2vw,17px) !important}',
@@ -281,6 +282,10 @@
       'html[data-liry-pc][data-theme] .mm-it:hover{background:var(--bg3)}',
       'html[data-liry-pc][data-theme] .mm-it .ic{width:16px;height:16px}',
       'html[data-liry-pc][data-theme] .mm-sep{height:1px;background:var(--line);margin:4px 8px}',
+      'html[data-liry-pc][data-theme] .plus-menu{left:50% !important;transform:translateX(-50%) translateY(10px) scale(.96);transform-origin:bottom center;width:min(360px,calc(100vw - 24px)) !important;max-height:min(60vh,460px);border-radius:20px;box-shadow:0 18px 48px rgba(0,0,0,.32)}',
+      'html[data-liry-pc][data-theme] .plus-menu.on{transform:translateX(-50%) !important}',
+      'html[data-liry-pc][data-theme] .plus-row{padding:8px 10px;border-radius:14px;transition:background .16s,transform .16s var(--pc-spring)}',
+      'html[data-liry-pc][data-theme] .plus-row:hover{background:var(--bg3);transform:translateX(2px)}',
       // тосты — поверх любых поповеров (сообщение «Model limits saved» больше не прячется под меню)
       'html[data-liry-pc][data-theme] #toast{z-index:2000 !important}',
       // сегмент-переключатели (All models / Free, тема и т.п.) на всю ширину, без переноса букв
@@ -295,7 +300,9 @@
       'html[data-liry-pc][data-theme] .sh-root .sheet.full,html[data-liry-pc][data-theme] .sh-root .sheet.page,html[data-liry-pc][data-theme] .sh-root .sheet.model-sheet{width:min(720px,calc(100vw - 48px)) !important;max-width:720px !important;height:auto !important;max-height:min(86vh,880px) !important}',
       'html[data-liry-pc][data-theme] .sheet .sh-b{overflow-y:auto}',
       'html[data-liry-pc][data-theme] .sh-drag-handle{display:none !important}',
-      'html[data-liry-pc][data-theme] .lc-scrim{display:flex !important;align-items:center !important;justify-content:center !important;padding:24px}',
+      'html[data-liry-pc][data-theme] .lc-drop-root{display:flex !important;align-items:center !important;justify-content:center !important;padding:24px !important}',
+      'html[data-liry-pc][data-theme] .lc-drop-root .lc-scrim{position:absolute !important;inset:0 !important}',
+      'html[data-liry-pc][data-theme] .lc-drop-root .lc-sheet.lc-drop{position:relative !important;left:auto !important;right:auto !important;bottom:auto !important;top:auto !important;margin:0 !important;width:min(680px,calc(100vw - 48px)) !important;max-width:680px !important;max-height:min(86vh,880px) !important;border-radius:24px !important}',
       'html[data-liry-pc][data-theme] .lc-sheet.lc-drop{position:relative !important;left:auto !important;right:auto !important;bottom:auto !important;top:auto !important;margin:auto !important;width:min(700px,calc(100vw - 48px)) !important;max-width:700px !important;max-height:min(86vh,880px) !important;border-radius:24px !important;overflow-y:auto !important;animation:pcRise .22s ease both}',
       'html[data-liry-pc][data-theme] .lc-drop .lc-grab{display:none !important}',
       // правая панель: вкладки/кнопки чуть ниже + hover-анимации
@@ -507,6 +514,39 @@
       }catch(e){}
     },700);
 
+    // ---- тултипы в стиле Liry: нативный title заменяем на стилизованный поповер ----
+    try{
+      const tip=document.createElement('div');
+      tip.className='pc-tip';
+      document.body.append(tip);
+      let tipCur=null;
+      const grabTitle=el=>{if(el._tipMoved)return;el._tipMoved=1;el.dataset.tip=el.getAttribute('title')||'';el.removeAttribute('title')};
+      const giveBack=el=>{if(el&&el._tipMoved){el.setAttribute('title',el.dataset.tip||'');el._tipMoved=0}};
+      document.addEventListener('mouseover',e=>{
+        const el=e.target&&e.target.closest?e.target.closest('[title]'):null;
+        if(!el||el.closest('.xterm')){tip.classList.remove('on');if(tipCur){giveBack(tipCur);tipCur=null}return}
+        if(tipCur===el){return}
+        if(tipCur)giveBack(tipCur);
+        tipCur=el;grabTitle(el);
+        const t=el.dataset.tip||'';
+        if(!t){tip.classList.remove('on');return}
+        tip.textContent=t;tip.classList.add('on');
+        requestAnimationFrame(()=>{
+          const r=el.getBoundingClientRect();
+          const w=tip.offsetWidth,h0=tip.offsetHeight;
+          let left=r.left+r.width/2-w/2;left=Math.max(8,Math.min(left,innerWidth-w-8));
+          let top=r.bottom+8;if(top+h0>innerHeight-8)top=r.top-h0-8;
+          tip.style.left=left+'px';tip.style.top=top+'px';
+        });
+      });
+      document.addEventListener('mouseout',e=>{
+        if(tipCur&&(!e.relatedTarget||!tipCur.contains(e.relatedTarget))){
+          giveBack(tipCur);tipCur=null;tip.classList.remove('on');
+        }
+      });
+      window.addEventListener('scroll',()=>{tip.classList.remove('on')},true);
+    }catch(e){}
+
     // ---- сессии: постоянная левая колонка (как в мокапе) ----
     function buildSidebar(){
       const O=window.OCM;
@@ -522,12 +562,14 @@
         O.icon?O.icon('plus'):null,h('span',null,O.tr?O.tr('New chat','Новый чат'):'Новый чат'));
       const prof=h('div',{class:'pc-s-prof',onclick:()=>O.openSettings&&O.openSettings()},
         (window.OCM_LIRY_ASSETS&&window.OCM_LIRY_ASSETS.poster)?h('img',{src:window.OCM_LIRY_ASSETS.poster,alt:''}):null,
-        h('div',null,h('b',null,'Liry Code'),h('span',null,O.tr?O.tr('Local project','Локальный проект'):'Локальный проект')));
+        h('div',{class:'pc-s-prof-t'},
+          h('b',null,'Liry Code'),
+          h('span',null,O.tr('Local project','Локальный проект')),
+          h('span',{class:'pc-s-set'},O.icon?O.icon('sliders'):null,O.tr('Settings','Настройки'))));
       const tools=h('div',{class:'pc-s-tools'},
         h('button',{title:O.tr('File hierarchy','Иерархия файлов'),onclick:()=>{try{if(O.setTab)O.setTab('files')}catch(e){}}},O.icon?O.icon('folder'):null),
         h('button',{title:O.tr('Feed','Лента'),onclick:()=>{try{if(O.setTab)O.setTab('news')}catch(e){}}},O.icon?O.icon('chat'):null),
-        h('button',{title:O.tr('Commands & terminal','Команды и терминал'),onclick:()=>{try{if(O.setTab)O.setTab('term')}catch(e){}}},O.icon?O.icon('terminal'):null),
-        h('button',{title:O.tr('Settings','Настройки'),onclick:()=>O.openSettings&&O.openSettings()},O.icon?O.icon('sliders'):null));
+        h('button',{title:O.tr('Commands & terminal','Команды и терминал'),onclick:()=>{try{if(O.setTab)O.setTab('term')}catch(e){}}},O.icon?O.icon('terminal'):null));
       const box=h('div',{id:'pc-sessions'},search,newBtn,list,prof,tools);
       main.insertBefore(box,main.firstChild);
 
@@ -645,6 +687,108 @@
       return true;
     }
 
+    // ---- вкладка «Контекст»: расход контекста как в opencode, в стиле Liry ----
+    const fmtTok=n=>n>=1e6?(n/1e6).toFixed(1)+'M':n>=1000?Math.round(n/1000)+'k':String(Math.round(n||0));
+    const CAT_RU={Files:'Файлы',Images:'Картинки',Shell:'Терминал',Messages:'Сообщения',Thinking:'Размышления',Tools:'Инструменты'};
+    const CAT_COL={Files:'#8b93ff',Images:'#59c3c3',Shell:'#6fbf8b',Messages:'#c8a2ff',Thinking:'#f0b86e',Tools:'#9aa0a6'};
+    function buildContext(){
+      const O=window.OCM;const host=O&&O.$('#sp-context');if(!host)return false;
+      const h=O.h;
+      if(host._built)return true;host._built=1;
+      O.renderContextTab=()=>{
+        const S=O.S;const msgs=O.visibleMsgs(S.sid)||[];
+        const cats={Files:0,Images:0,Shell:0,Messages:0,Thinking:0,Tools:0};
+        const outSeries=[];
+        for(const m of msgs){
+          const i=m.info||{};const t=i.tokens||{};
+          if(i.role==='assistant'){outSeries.push((t.output||0));cats.Thinking+=(t.reasoning||0)}
+          for(const p of (m.parts||[])){
+            const len=String(p.text||p.reasoning||'').length;
+            if(p.type==='text')cats.Messages+=len/4;
+            else if(p.type==='file'&&(p.mime||'').startsWith('image/'))cats.Images+=Math.max(200,(p.url||'').length/4);
+            else if(p.type==='tool'){
+              const st=p.state||{};const outS=String(st.output||(st.metadata&&st.metadata.output)||'');
+              const tk=outS.length/4||0;
+              if(['bash','shell','webfetch','websearch','codesearch'].includes(p.tool))cats.Shell+=tk;else cats.Files+=tk;
+            }
+          }
+        }
+        const last=[...msgs].reverse().find(x=>x.info&&x.info.role==='assistant');
+        const lt=(last&&last.info.tokens)||{};
+        const cr=(lt.cache&&lt.cache.read)||0,cw=(lt.cache&&lt.cache.write)||0;
+        const used=(lt.input||0)+(lt.output||0)+(lt.reasoning||0)+cr+cw;
+        const u=O.contextUsage?O.contextUsage(S.sid):null;
+        const lim=(u&&u.lim)||0;
+        const pct=lim?Math.min(100,Math.round(used*100/lim)):((u&&u.pct)||0);
+        const hit=(cr+cw)>0?Math.round(cr*100/((lt.input||0)+cr+cw)):0;
+        const total=Object.values(cats).reduce((a,b)=>a+b,0)||1;
+        host.textContent='';
+        const head=h('div',{class:'cx-head'},
+          h('div',{class:'cx-big'},h('b',null,pct+'%'),h('span',null,' · '+fmtTok(used)+' / '+(lim?fmtTok(lim):'—'))),
+          h('div',{class:'cx-sub'},'Cache hit '+hit+'%'));
+        const barFill=h('i',{style:{width:'0%'}});
+        const bar=h('div',{class:'cx-bar'},barFill);
+        const cards=h('div',{class:'cx-cards'});
+        let idx=0;
+        Object.keys(cats).forEach(k=>{
+          const v=Math.round(cats[k]);if(v<=0)return;
+          const w=Math.max(4,Math.round(v*100/total));
+          cards.append(h('div',{class:'cx-card',style:{animationDelay:(idx++*60)+'ms'}},
+            h('span',{class:'cx-dot',style:{background:CAT_COL[k]}}),
+            h('b',null,O.tr(k,CAT_RU[k])),
+            h('em',null,fmtTok(v)+' · '+w+'%')));
+        });
+        const max=Math.max(1,...outSeries);
+        const chart=h('div',{class:'cx-chart'});
+        const bars=[];
+        outSeries.slice(-24).forEach((v,i)=>{const b=h('i',{style:{height:'0%',animationDelay:(i*22)+'ms'}});bars.push([b,v]);chart.append(b)});
+        const rows=h('div',{class:'cx-rows'});
+        Object.keys(cats).forEach((k,i)=>{
+          const v=Math.round(cats[k]);if(v<=0)return;
+          const p=Math.round(v*100/total);
+          rows.append(h('div',{class:'cx-row',style:{animationDelay:(i*40)+'ms'}},O.icon(CAT_COL[k]==='#6fbf8b'?'terminal':'doc'),
+            h('span',null,O.tr(k,CAT_RU[k])),h('i',{class:'cx-mini'},h('u',{style:{width:p+'%'}})),h('b',null,fmtTok(v)),h('em',null,p+'%')));
+        });
+        host.append(head,bar,
+          h('div',{class:'cx-sec'},O.tr('Context used','Занято контекстом')),cards,
+          h('div',{class:'cx-sec'},O.tr('Added over time','Добавлено со временем')),chart,
+          h('div',{class:'cx-sec'},O.tr('Session','Сессия')),rows);
+        requestAnimationFrame(()=>{
+          barFill.style.width=pct+'%';
+          bars.forEach(([b,v])=>{b.style.height=Math.max(8,Math.round(v*100/max))+'%'});
+        });
+      };
+      O.renderContextTab();
+      const redraw=()=>{if(O.$('#sp-context')&&O.$('#sp-context').classList.contains('show'))try{O.renderContextTab()}catch(e){}};
+      if(O.bus&&O.bus.on)['open','msg','part','status','session'].forEach(e=>O.bus.on(e,()=>{if(!redraw._t)redraw._t=setTimeout(()=>{redraw._t=0;redraw()},700)}));
+      return true;
+    }
+    // ---- вкладка MCP: серверы, статус, точка (белая — connected, серая — disconnected) ----
+    function buildMcp(){
+      const O=window.OCM;const host=O&&O.$('#sp-mcp');if(!host)return false;
+      const h=O.h;
+      if(host._built)return true;host._built=1;
+      O.renderMcpTab=()=>{
+        const S=O.S;const m=S.mcp||{};const names=Object.keys(m);
+        host.textContent='';
+        host.append(h('div',{class:'mcp-head'},O.icon('plug'),h('b',null,'MCP'),h('span',null,names.length?names.length+' '+O.tr('servers','серверов'):'')));
+        if(!names.length){host.append(h('div',{class:'mcp-empty'},O.tr('No MCP servers connected. Add them in Connectors or opencode.json.','Нет подключённых MCP-серверов. Добавьте их в Коннекторах или opencode.json.')));return}
+        const list=h('div',{class:'mcp-list'});
+        names.forEach((n,i)=>{
+          const it=m[n]||{};const st=String(it.status||'unknown');const on=st==='connected';
+          list.append(h('div',{class:'mcp-row'+(on?' on':''),style:{animationDelay:(i*45)+'ms'}},
+            h('i',{class:'mcp-dot'+(on?' on':'')}),
+            h('div',{class:'mcp-txt'},h('b',null,it.name||n),h('span',null,(it.tools&&it.tools.length)?it.tools.length+' '+O.tr('tools','инструментов'):(it.error||''))),
+            h('em',{class:'mcp-st'+(on?' on':'')},on?O.tr('connected','подключён'):st)));
+        });
+        host.append(list);
+      };
+      O.renderMcpTab();
+      if(O.bus&&O.bus.on)['statuspanel','open','session'].forEach(e=>O.bus.on(e,()=>{try{O.renderMcpTab()}catch(e){}}));
+      setInterval(()=>{const el=O.$('#sp-mcp');if(!el)return;if(el.classList.contains('show')&&O.$('#pane-side').offsetParent)try{O.renderMcpTab()}catch(e){}},4500);
+      return true;
+    }
+
     // ---- переключатели панелей в шапке ----
     function buildToggles(){
       const O=window.OCM;
@@ -663,14 +807,20 @@
         colAnim();pop(tFiles);
         root.dataset.pcFiles=v?'0':'1';store.set('files',!v);applyWidths();
         tFiles.classList.toggle('on',!v);
-        if(!v&&O.refreshFiles)O.refreshFiles(false);
+        if(!v){if(O.setTab)O.setTab('files');if(O.refreshFiles)O.refreshFiles(false);setTimeout(()=>{const s=document.querySelector('#pane-files .files-search-inp');if(s)s.focus()},260)}
       });
       const tSide=mk('terminal',O.tr('Commands & terminal','Команды и терминал'),'Side',()=>{
         const v=root.dataset.pcSide==='1';
         colAnim();pop(tSide);
-        root.dataset.pcSide=v?'0':'1';store.set('side',!v);applyWidths();
-        tSide.classList.toggle('on',!v);
-        if(!v&&O.termShown)setTimeout(()=>O.termShown(),300);
+        if(!v){
+          root.dataset.pcSide='1';store.set('side',true);applyWidths();
+          tSide.classList.add('on');
+          if(O.setTab)O.setTab('term');
+        }else{
+          root.dataset.pcSide='0';store.set('side',false);applyWidths();
+          tSide.classList.remove('on');
+          if(O.setTab)O.setTab('chat');
+        }
       });
       pill.insertBefore(tFiles,pill.firstChild);
       pill.insertBefore(tSide,tFiles);
@@ -707,8 +857,10 @@
       safe('sidebar',buildSidebar);
       safe('toggles',buildToggles);
       safe('activity',buildActivity);
+      safe('context',buildContext);
+      safe('mcp',buildMcp);
       safe('grips',()=>{const a=O&&O.$('#pc-sessions');if(a)makeGrip(a,'right','sess',1);const b=O&&O.$('#pane-files');if(b)makeGrip(b,'right','files',1);const c=O&&O.$('#pane-side');if(c)makeGrip(c,'left','side',-1);});
-      if(O&&O.setTab&&O.setTab.__pc&&O.$('#pc-sessions')&&O.$('#top .pc-tgl')&&O.$('#pc-activity'))clearInterval(wrap);
+      if(O&&O.setTab&&O.setTab.__pc&&O.$('#pc-sessions')&&O.$('#top .pc-tgl')&&O.$('#pc-activity')&&O.renderContextTab&&O.renderMcpTab)clearInterval(wrap);
     },250);
     setTimeout(()=>clearInterval(wrap),60000);
   }catch(e){console.error('pc layout',e);try{if(window.LiryDesktop&&window.LiryDesktop.send)window.LiryDesktop.send('log',{kind:'pcsetup',detail:e&&e.stack||String(e)})}catch(_){}}
