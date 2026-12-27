@@ -27,6 +27,18 @@ fn b64(data: &[u8]) -> String {
     base64::engine::general_purpose::STANDARD.encode(data)
 }
 
+/// Рекурсивное копирование каталога (миграция данных ядра из рабочей папки в state/).
+fn copy_dir_all(src: &Path, dst: &Path) -> std::io::Result<()> {
+    fs::create_dir_all(dst)?;
+    for entry in fs::read_dir(src)? {
+        let e = entry?;
+        let to = dst.join(e.file_name());
+        if e.file_type()?.is_dir() { copy_dir_all(&e.path(), &to)?; }
+        else { fs::copy(e.path(), to)?; }
+    }
+    Ok(())
+}
+
 /// Запуск без мелькающего чёрного окна консоли (CREATE_NO_WINDOW).
 fn quiet(program: impl AsRef<std::ffi::OsStr>) -> Command {
     let mut c = Command::new(program);
@@ -246,21 +258,24 @@ fn start_server(app: Arc<App>, uid: String) {
             // иначе в иерархии /root видны .cache/.config/.local/npm-cache/tmp и они тормозят обход файлов.
             let state = app.user_dir(&uid).join("state");
             let _ = fs::create_dir_all(&state);
-            // переносим накопленные данные (сессии, auth) из старого места, пока цель ещё не создана
-            let old_data = home.join(".local").join("share");
-            if !state.join("data").exists() && old_data.exists() { let _ = fs::rename(&old_data, state.join("data")); }
             for d in ["config", "data", "cache", "tmp"] { let _ = fs::create_dir_all(state.join(d)); }
-            let old_cfg = home.join(".config");
-            if old_cfg.exists() {
-                if let Ok(rd) = fs::read_dir(&old_cfg) {
-                    for e in rd.flatten() {
-                        let dst = state.join("config").join(e.file_name());
-                        if !dst.exists() { let _ = fs::rename(e.path(), dst); }
-                    }
-                }
-                let _ = fs::remove_dir_all(&old_cfg);
+            // переносим накопленные данные (сессии, auth, конфиг) из старого места:
+            // копируем рекурсивно (rename на Windows часто не проходит из-за открытых файлов),
+            // и только потом убираем старые папки из рабочей директории /root
+            let old_data = home.join(".local").join("share").join("opencode");
+            let new_data = state.join("data").join("opencode");
+            if old_data.exists() && !new_data.join("opencode.db").exists() {
+                let _ = copy_dir_all(&old_data, &new_data);
             }
-            for d in ["npm-cache", ".cache", "tmp"] { let _ = fs::remove_dir_all(home.join(d)); }
+            let old_cfg = home.join(".config").join("opencode");
+            let new_cfg = state.join("config").join("opencode");
+            if old_cfg.exists() && !new_cfg.exists() {
+                let _ = copy_dir_all(&old_cfg, &new_cfg);
+            }
+            for d in [".local", ".config", ".cache", "npm-cache", "tmp"] {
+                let p = home.join(d);
+                if p.exists() { let _ = fs::remove_dir_all(&p); }
+            }
             let _ = fs::create_dir_all(home.join("bin"));
             ensure_defaults(&app, &uid);
             let log_path = app.files_dir(&uid).join("server.log");
@@ -1953,9 +1968,10 @@ struct AsrState {
     stream: *mut c_void,
     active: bool,
     last_rms: Option<std::time::Instant>,
+    last_partial: String,
 }
 impl Default for AsrState {
-    fn default() -> Self { Self { api: None, rec: std::ptr::null_mut(), stream: std::ptr::null_mut(), active: false, last_rms: None } }
+    fn default() -> Self { Self { api: None, rec: std::ptr::null_mut(), stream: std::ptr::null_mut(), active: false, last_rms: None, last_partial: String::new() } }
 }
 unsafe impl Send for AsrState {}
 impl Drop for AsrState {
@@ -2089,6 +2105,7 @@ fn asr_start(app: &Arc<App>, lang: &str) {
         return;
     }
     st.active = true;
+    st.last_partial.clear();
     drop(st);
     app.emit("_ld", json!({"channel": "voice_capture_start", "payload": {"lang": "ru"}}));
     app.emit("voice_state", json!({"state": "ready"}));
@@ -2124,14 +2141,16 @@ fn asr_pcm(app: &Arc<App>, b64data: &str) {
     let endpoint = unsafe { (api.is_endpoint)(rec, stream) != 0 };
     let text = asr_result_text(api, rec, stream);
     if endpoint { unsafe { (api.reset)(rec, stream); } }
+    let changed = !text.is_empty() && text != st.last_partial;
+    if changed || endpoint { st.last_partial = if endpoint { String::new() } else { text.clone() }; }
     drop(st);
     if let Some(l) = emit_rms { app.emit("voice_rms", json!({"level": l})); }
-    if !text.is_empty() {
+    if changed {
         app.emit("voice_partial", json!({"text": text}));
-        if endpoint {
-            app.emit("voice", json!({"text": text, "final": true}));
-            app.emit("voice_state", json!({"state": "done"}));
-        }
+    }
+    if endpoint && !text.is_empty() {
+        app.emit("voice", json!({"text": text, "final": true}));
+        app.emit("voice_state", json!({"state": "done"}));
     }
 }
 

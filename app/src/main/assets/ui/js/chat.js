@@ -1158,12 +1158,42 @@ O.renderUserText=(el,text)=>{
       attThumb(nm,isImg&&O.resolveMediaUrl?O.resolveMediaUrl(pp):null),
       h('span',{class:'att-txt'},h('b',null,nm),h('i',null,attMeta(nm,null,pp))))})) )};
 O.insertText=t=>{ta.value=t;onInput();ta.focus()};
-function onFiles(){const files=[...fileIn.files];fileIn.value='';for(const f of files){
+// добавляет файлы вложением: из выбора файла, из буфера (Ctrl+V) и drag&drop
+function addFiles(files){
+  const list=[...files];if(!list.length)return false;
   const mi=S.model&&O.modelInfo(S.model.providerID,S.model.modelID);
-  if(!(f.type||'').startsWith('text/')&&mi&&mi.attachment===false){O.toast('Эта модель не принимает вложения');continue}
-  if(f.size>8e6){O.toast(f.name+' слишком большой (макс. 8 МБ)');continue}
-  const r=new FileReader();r.onload=()=>{const a={type:'file',mime:f.type||'application/octet-stream',filename:f.name,url:r.result};
-    Object.defineProperty(a,'size',{value:f.size});Object.defineProperty(a,'seq',{value:attSeq++});atts.push(a);renderAtts()};r.readAsDataURL(f)}}
+  for(const f of list){
+    const isImg=/^image\//.test(f.type||'');
+    if(!(f.type||'').startsWith('text/')&&!isImg&&mi&&mi.attachment===false){O.toast('Эта модель не принимает вложения');continue}
+    if(isImg&&mi&&mi.modalities&&mi.modalities.input&&!mi.modalities.input.includes('image')&&mi.attachment===false){O.toast(O.tr('This model does not accept images','Эта модель не принимает картинки'));continue}
+    if(f.size>8e6){O.toast((f.name||O.tr('File','Файл'))+' '+O.tr('is too big (max 8 MB)','слишком большой (макс. 8 МБ)'));continue}
+    const r=new FileReader();r.onload=()=>{const a={type:'file',mime:f.type||'application/octet-stream',filename:f.name||('image-'+Date.now()+'.png'),url:r.result};
+      Object.defineProperty(a,'size',{value:f.size});Object.defineProperty(a,'seq',{value:attSeq++});atts.push(a);renderAtts()};r.readAsDataURL(f)}
+  return true;
+}
+function onFiles(){const files=[...fileIn.files];fileIn.value='';addFiles(files)}
+// Ctrl+V в поле ввода: картинка/файл из буфера становится вложением
+addEventListener('paste',e=>{
+  if(!comp.contains(document.activeElement))return;
+  const cd=e.clipboardData;if(!cd)return;
+  const files=[];
+  if(cd.files&&cd.files.length){for(const f of cd.files)files.push(f)}
+  else if(cd.items){for(const it of cd.items){if(it.kind==='file'){const f=it.getAsFile();if(f)files.push(f)}}}
+  if(!files.length)return;
+  // если в буфере только картинки (без текста) — не даём вставиться мусорному имени файла
+  const plain=cd.getData&&cd.getData('text/plain');
+  if(addFiles(files.map(f=>{try{if(!f.name){return new File([f],'image-'+Date.now()+'.png',{type:f.type||'image/png'})}}catch(_){}return f}))){
+    if(!plain)e.preventDefault();
+  }
+});
+// drag&drop файлов/картинок прямо в область чата
+['dragenter','dragover'].forEach(ev=>comp.parentElement&&comp.parentElement.addEventListener(ev,e=>{
+  if(e.dataTransfer&&[...(e.dataTransfer.types||[])].includes('Files')){e.preventDefault();e.dataTransfer.dropEffect='copy'}
+}));
+comp.parentElement&&comp.parentElement.addEventListener('drop',e=>{
+  const files=[...(e.dataTransfer&&e.dataTransfer.files||[])];
+  if(files.length&&addFiles(files)){e.preventDefault();e.stopPropagation()}
+});
 function renderAtts(){
   const total=atts.length+pathAtts.length;
   attsEl.textContent='';attsEl.classList.toggle('hide',!total);

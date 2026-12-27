@@ -76,7 +76,11 @@
       new PerformanceObserver(function(list){
         var es=list.getEntries();
         for(var i=0;i<es.length;i++){
-          if(es[i].duration>300&&slow<30){ slow++; report('longtask',Math.round(es[i].duration)+'ms '+Math.round(es[i].startTime)+'ms'); }
+          if(es[i].duration>300&&slow<30){
+            slow++;
+            var at=(es[i].attribution&&es[i].attribution[0])||{};
+            report('longtask',Math.round(es[i].duration)+'ms @'+Math.round(es[i].startTime)+' '+(at.containerType||'')+':'+(at.containerName||'')+' '+(at.containerSrc||''));
+          }
         }
       }).observe({entryTypes:['longtask']});
     }
