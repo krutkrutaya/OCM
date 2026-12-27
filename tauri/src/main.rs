@@ -240,8 +240,26 @@ fn start_server(app: Arc<App>, uid: String) {
                 c.port = port; c.password = password.clone(); c.ready = false; c.error = None;
             }
             let home = app.home(&uid);
+            // Состояние ядра (конфиг, данные, кэш, tmp) живёт рядом с home, а не внутри рабочей папки:
+            // иначе в иерархии /root видны .cache/.config/.local/npm-cache/tmp и они тормозят обход файлов.
+            let state = app.user_dir(&uid).join("state");
+            let _ = fs::create_dir_all(&state);
+            // переносим накопленные данные (сессии, auth) из старого места, пока цель ещё не создана
+            let old_data = home.join(".local").join("share");
+            if !state.join("data").exists() && old_data.exists() { let _ = fs::rename(&old_data, state.join("data")); }
+            for d in ["config", "data", "cache", "tmp"] { let _ = fs::create_dir_all(state.join(d)); }
+            let old_cfg = home.join(".config");
+            if old_cfg.exists() {
+                if let Ok(rd) = fs::read_dir(&old_cfg) {
+                    for e in rd.flatten() {
+                        let dst = state.join("config").join(e.file_name());
+                        if !dst.exists() { let _ = fs::rename(e.path(), dst); }
+                    }
+                }
+                let _ = fs::remove_dir_all(&old_cfg);
+            }
+            for d in ["npm-cache", ".cache", "tmp"] { let _ = fs::remove_dir_all(home.join(d)); }
             let _ = fs::create_dir_all(home.join("bin"));
-            let _ = fs::create_dir_all(home.join("tmp"));
             ensure_defaults(&app, &uid);
             let log_path = app.files_dir(&uid).join("server.log");
             let _ = fs::create_dir_all(log_path.parent().unwrap());
@@ -254,11 +272,11 @@ fn start_server(app: Arc<App>, uid: String) {
                 .env("PATH", format!("{};{}", home.join("bin").display(), std::env::var("PATH").unwrap_or_default()))
                 .env("HOME", &home)
                 .env("USERPROFILE", &home)
-                .env("XDG_CONFIG_HOME", home.join(".config"))
-                .env("XDG_DATA_HOME", home.join(".local").join("share"))
-                .env("XDG_CACHE_HOME", home.join(".cache"))
-                .env("TMP", home.join("tmp"))
-                .env("TEMP", home.join("tmp"))
+                .env("XDG_CONFIG_HOME", state.join("config"))
+                .env("XDG_DATA_HOME", state.join("data"))
+                .env("XDG_CACHE_HOME", state.join("cache"))
+                .env("TMP", state.join("tmp"))
+                .env("TEMP", state.join("tmp"))
                 .env("OPENCODE_SERVER_USERNAME", "opencode")
                 .env("OPENCODE_SERVER_PASSWORD", &password)
                 .env("OPENCODE_DISABLE_AUTOUPDATE", "1")
@@ -337,7 +355,7 @@ fn wait_ready(app: &App, port: u16, password: &str, timeout: Duration) -> bool {
 /// Мини-порт ensureDefaults: AGENTS.md, skills, команды, агенты Лири.
 fn ensure_defaults(app: &App, uid: &str) {
     let home = app.home(uid);
-    let cfg = home.join(".config").join("opencode");
+    let cfg = app.user_dir(uid).join("state").join("config").join("opencode");
     let _ = fs::create_dir_all(cfg.join("skills").join("open-app"));
     let _ = fs::create_dir_all(cfg.join("commands"));
     let _ = fs::create_dir_all(home.join("bin"));

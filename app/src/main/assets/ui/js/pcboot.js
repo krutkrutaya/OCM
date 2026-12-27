@@ -19,7 +19,12 @@
 
   window.OCG={
     claim:function(){ return postSync('/_rpc/claim','{}'); },
-    run:function(key,name,args){ return postSync('/_rpc/run',JSON.stringify({key:key,name:name,args:args}))||'{}'; }
+    // gate.js передаёт args уже сериализованной строкой (как в Electron-мосте),
+    // а Rust-мост ждёт массив — иначе все методы получали пустые аргументы
+    run:function(key,name,args){
+      var a=[]; try{ a=JSON.parse(args||'[]') }catch(e){ a=[] }
+      return postSync('/_rpc/run',JSON.stringify({key:key,name:name,args:a}))||'{}';
+    }
   };
 
   // события из Rust: {name, data}
