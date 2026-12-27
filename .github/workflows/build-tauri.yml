@@ -43,6 +43,8 @@ jobs:
         run: node --test cloudflare/hub/test/pool.test.mjs cloudflare/hub/test/worker.test.mjs
       - name: UI unit checks
         run: node tests/unit.js
+      - name: Mock tests (UI rules + localization, 3400+)
+        run: python tests/mock/run.py --ci
       - name: Desktop (electron port) tests
         run: node --test desktop/test/
       - name: Rust check (tauri backend)

@@ -158,17 +158,21 @@ function shedAt(x,y,power,withPuffs){
     }
   }
 }
-// нажали на снег — он осыпается именно в этом месте
+// нажали на снег — он осыпается именно в этом месте; выделение текста не трогаем
 function tap(e){
-  if(!cv||(e.target.closest&&e.target.closest('.sh-root,.lc-drop-root,.mm')))return;
+  if(!cv||(e.target.closest&&e.target.closest('.sh-root,.lc-drop-root,.mm,.effort-pop,.model-ctx,.plus-menu,.pc-tip,.ne-dd-list,.sheet')))return;
   if(e.pointerType==='mouse'&&e.button!==0)return;
+  if(e.cancelable)e.preventDefault();
+  try{const s=getSelection();if(s)s.removeAllRanges()}catch(_){}
+  document.body.classList.add('snow-wiping');
   shedAt(e.clientX,e.clientY,1,true);
   dragId=e.pointerId;dragX=e.clientX;dragY=e.clientY;
 }
 // зажали и ведём курсором/пальцем — снег плавно стирается по траектории
 function dragMove(e){
   if(dragId==null||e.pointerId!==dragId)return;
-  if(!cv||(e.target.closest&&e.target.closest('.sh-root,.lc-drop-root,.mm')))return;
+  if(!cv||(e.target.closest&&e.target.closest('.sh-root,.lc-drop-root,.mm,.effort-pop,.model-ctx,.plus-menu,.pc-tip,.sheet')))return;
+  try{const s=getSelection();if(s&&String(s).length)s.removeAllRanges()}catch(_){}
   const dx=e.clientX-dragX,dy=e.clientY-dragY,dist=Math.hypot(dx,dy);
   if(dist<1)return;
   // идём мелкими шагами (~3 px), чтобы след был непрерывным и без «дыр»
@@ -178,7 +182,9 @@ function dragMove(e){
   }
   dragX=e.clientX;dragY=e.clientY;
 }
-function dragEnd(e){if(dragId!=null&&(e.pointerId==null||e.pointerId===dragId))dragId=null}
+function dragEnd(e){
+  if(dragId!=null&&(e.pointerId==null||e.pointerId===dragId)){dragId=null;document.body.classList.remove('snow-wiping')}
+}
 // повернули телефон сильно и надолго — снег слетает в ту сторону, куда повернули
 function motion(e){
   const g=e.accelerationIncludingGravity;if(!g||g.x==null||!cv)return;
@@ -193,13 +199,13 @@ function motion(e){
   }
   drift=Math.max(0,drift-.03);age=0;
 }
-function stop(){cancelAnimationFrame(raf);raf=0;if(cv){cv.remove();cv=null;cx=null}loose=[];dragId=null;window.removeEventListener('devicemotion',motion);window.removeEventListener('pointerdown',tap,true);window.removeEventListener('pointermove',dragMove,true);window.removeEventListener('pointerup',dragEnd,true);window.removeEventListener('pointercancel',dragEnd,true)}
+function stop(){cancelAnimationFrame(raf);raf=0;if(cv){cv.remove();cv=null;cx=null}loose=[];dragId=null;document.body.classList.remove('snow-wiping');window.removeEventListener('devicemotion',motion);window.removeEventListener('pointerdown',tap,true);window.removeEventListener('pointermove',dragMove,true);window.removeEventListener('pointerup',dragEnd,true);window.removeEventListener('pointercancel',dragEnd,true)}
 function start(){
   if(cv)return;
   cv=document.createElement('canvas');cv.id='winter';cv.setAttribute('aria-hidden','true');document.body.append(cv);
   cx=cv.getContext('2d');size();last=0;tilt={since:null,dir:0};
   window.addEventListener('devicemotion',motion,{passive:true});
-  window.addEventListener('pointerdown',tap,{capture:true,passive:true});
+  window.addEventListener('pointerdown',tap,{capture:true,passive:false});
   window.addEventListener('pointermove',dragMove,{capture:true,passive:true});
   window.addEventListener('pointerup',dragEnd,{capture:true,passive:true});
   window.addEventListener('pointercancel',dragEnd,{capture:true,passive:true});

@@ -244,6 +244,10 @@
       // отступы вкладок Context/MCP
       'html[data-liry-pc][data-theme] :is(#sp-context,#sp-mcp){padding:0 12px 14px !important}',
       'html[data-liry-pc][data-theme] .cx-cards{grid-template-columns:repeat(auto-fill,minmax(112px,1fr))}',
+      // hover как в opencode: подсветка выбранной категории, остальные затемняются
+      'html[data-liry-pc][data-theme] :is(.cx-rows,.cx-cards) :is(.cx-row,.cx-card){transition:opacity .18s ease,background .18s,border-color .18s,transform .18s var(--pc-spring)}',
+      'html[data-liry-pc][data-theme] .cx-rows:hover .cx-row,html[data-liry-pc][data-theme] .cx-cards:hover .cx-card{opacity:.42}',
+      'html[data-liry-pc][data-theme] .cx-rows:hover .cx-row:hover,html[data-liry-pc][data-theme] .cx-cards:hover .cx-card:hover{opacity:1 !important;background:var(--bg3);border-color:color-mix(in srgb,var(--fg) 40%,transparent);transform:translateY(-1px)}',
       'html[data-liry-pc][data-theme] :is(#sp-context,#sp-mcp){padding:0 12px 14px !important}',
       // общие анимации: пружинистое нажатие и подъём при наведении для всех кнопок интерфейса
       'html[data-liry-pc][data-theme] button{transition:transform .2s var(--pc-spring),background-color .18s,color .18s,border-color .18s,opacity .18s}',
@@ -328,6 +332,8 @@
       'html[data-liry-pc][data-theme] .pc-grip:before{content:"";position:absolute;top:0;bottom:0;left:5px;width:2px;border-radius:2px;background:transparent;transition:background .18s,box-shadow .18s}',
       'html[data-liry-pc][data-theme] .pc-grip:hover:before,html[data-liry-pc][data-theme] .pc-grip.drag:before{background:var(--fg);box-shadow:0 0 10px color-mix(in srgb,var(--fg) 45%,transparent)}',
       'html[data-liry-pc][data-theme] .pc-grip.drag{background:color-mix(in srgb,var(--fg) 6%,transparent)}',
+      'html[data-liry-pc][data-theme] .pc-grip.lf:before{left:0 !important;right:auto !important}',
+      'html[data-liry-pc][data-theme] .pc-grip.rt:before{left:auto !important;right:0 !important}',
       'html[data-liry-pc][data-theme] #pc-sessions,html[data-liry-pc][data-theme] #pane-files,html[data-liry-pc][data-theme] #pane-side{position:relative}',
       // голосовой ввод на ПК — внутри композера (композер растёт вверх, чат не перекрывается)
       'html[data-liry-pc][data-theme] #composer{display:flex;flex-direction:column;gap:8px}',
@@ -531,13 +537,12 @@
       tip.className='pc-tip';
       document.body.append(tip);
       let tipCur=null;
+      // title переносится в data-tip навсегда: нативный тултип больше никогда не появится
       const grabTitle=el=>{if(el._tipMoved)return;el._tipMoved=1;el.dataset.tip=el.getAttribute('title')||'';el.removeAttribute('title')};
-      const giveBack=el=>{if(el&&el._tipMoved){el.setAttribute('title',el.dataset.tip||'');el._tipMoved=0}};
       document.addEventListener('mouseover',e=>{
-        const el=e.target&&e.target.closest?e.target.closest('[title]'):null;
-        if(!el||el.closest('.xterm')){tip.classList.remove('on');if(tipCur){giveBack(tipCur);tipCur=null}return}
-        if(tipCur===el){return}
-        if(tipCur)giveBack(tipCur);
+        const el=e.target&&e.target.closest?e.target.closest('[title],[data-tip]'):null;
+        if(!el||el.closest('.xterm')){tip.classList.remove('on');tipCur=null;return}
+        if(tipCur===el&&tip.classList.contains('on'))return;
         tipCur=el;grabTitle(el);
         const t=el.dataset.tip||'';
         if(!t){tip.classList.remove('on');return}
@@ -552,7 +557,7 @@
       });
       document.addEventListener('mouseout',e=>{
         if(tipCur&&(!e.relatedTarget||!tipCur.contains(e.relatedTarget))){
-          giveBack(tipCur);tipCur=null;tip.classList.remove('on');
+          tipCur=null;tip.classList.remove('on');
         }
       });
       window.addEventListener('scroll',()=>{tip.classList.remove('on')},true);
@@ -749,7 +754,7 @@
         Object.keys(cats).forEach(k=>{
           const v=Math.round(cats[k]);if(v<=0)return;
           const w=Math.max(4,Math.round(v*100/total));
-          cards.append(h('div',{class:'cx-card',style:{animationDelay:(idx++*60)+'ms'}},
+          cards.append(h('div',{class:'cx-card',dataset:{v:String(v),lim:String(lim||0)},style:{animationDelay:(idx++*60)+'ms'}},
             h('span',{class:'cx-dot',style:{background:CAT_COL[k]}}),
             h('b',null,O.tr(k,CAT_RU[k])),
             h('em',null,fmtTok(v)+' · '+w+'%')));
@@ -762,9 +767,24 @@
         Object.keys(cats).forEach((k,i)=>{
           const v=Math.round(cats[k]);if(v<=0)return;
           const p=Math.round(v*100/total);
-          rows.append(h('div',{class:'cx-row',style:{animationDelay:(i*40)+'ms'}},O.icon(CAT_COL[k]==='#6fbf8b'?'terminal':'doc'),
+          rows.append(h('div',{class:'cx-row',dataset:{v:String(v),lim:String(lim||0)},style:{animationDelay:(i*40)+'ms'}},O.icon(CAT_COL[k]==='#6fbf8b'?'terminal':'doc'),
             h('span',null,O.tr(k,CAT_RU[k])),h('i',{class:'cx-mini'},h('u',{style:{width:p+'%'}})),h('b',null,fmtTok(v)),h('em',null,p+'%')));
         });
+        // hover как в opencode: подсветка строки/карточки, остальные затемняются,
+        // значение превращается в «16k / 256k» (токены / лимит контекста модели)
+        if(!host._cxWired){host._cxWired=1;
+          const showLim=r=>{const b=r.querySelector('b');const v=r.dataset.v,lm=r.dataset.lim;if(b&&v!=null&&lm&&Number(lm)>0)b.textContent=fmtTok(Number(v))+' / '+fmtTok(Number(lm))};
+          const hideLim=r=>{const b=r.querySelector('b');const v=r.dataset.v;if(b&&v!=null)b.textContent=fmtTok(Number(v))};
+          host.addEventListener('mouseover',e=>{
+            const r=e.target&&e.target.closest?e.target.closest('.cx-row,.cx-card'):null;
+            if(!r||!host.contains(r))return;
+            showLim(r);
+          });
+          host.addEventListener('mouseout',e=>{
+            const r=e.target&&e.target.closest?e.target.closest('.cx-row,.cx-card'):null;
+            if(r)hideLim(r);
+          });
+        }
         host.append(head,bar,
           h('div',{class:'cx-sec'},O.tr('Context used','Занято контекстом')),cards,
           h('div',{class:'cx-sec'},O.tr('Added over time','Добавлено со временем')),chart,

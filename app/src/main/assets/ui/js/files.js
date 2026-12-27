@@ -224,7 +224,7 @@ function newEntryName(kind){
 
 // ---- viewer / editor ----
 O.openFile=async n=>{const rel=typeof n==='string'?n:n.path,abs=typeof n==='string'?(n.startsWith('/')?n:S.dir+'/'+n):absOf(n);
-  const body=h('div',{style:{display:'flex',flexDirection:'column',height:'100%',margin:'-10px -12px -16px'}},h('div',{class:'mut',style:{padding:'20px'}},'Загрузка...'));
+  const body=h('div',{style:{display:'flex',flexDirection:'column',height:'100%',margin:'-10px -12px -16px'}},h('div',{class:'mut',style:{padding:'20px'}},O.tr('Loading...','Загрузка...')));
   let text=null,editing=false,img=null;
   const actions=h('span',{style:{display:'flex'}});
   const s=O.sheet(O.basename(abs),body,{full:true,actions});

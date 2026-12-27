@@ -171,9 +171,13 @@ O.chatInit=root=>{
     track.addEventListener('pointerup',endDrag);track.addEventListener('pointercancel',endDrag);
     paint(cur);
     requestAnimationFrame(()=>{
-      const br=effortBtn.getBoundingClientRect(),pw=pop.offsetWidth,ph=pop.offsetHeight;
-      let left=br.left+br.width/2-pw/2;left=Math.max(8,Math.min(left,innerWidth-pw-8));
-      let top=br.top-ph-10;if(top<8)top=br.bottom+10;
+      // левый край поповера = левый край текстбокса, на 10px выше его верхней грани
+      const cbox=document.querySelector('#composer .cbox');
+      const br=effortBtn.getBoundingClientRect();
+      const cr=cbox?cbox.getBoundingClientRect():br;
+      const pw=pop.offsetWidth,ph=pop.offsetHeight;
+      let left=cr.left;left=Math.max(8,Math.min(left,innerWidth-pw-8));
+      let top=cr.top-ph-10;if(top<8)top=cr.bottom+10;
       pop.style.left=left+'px';pop.style.top=top+'px';
       pop.classList.add('on');
     });

@@ -269,7 +269,11 @@ function closeDetails() {
   clearInterval(detailsTimer); detailsTimer = 0;
   detailsOff.forEach(function (off) { try { off(); } catch (e) {} }); detailsOff = [];
   d.classList.add('out');
-  setTimeout(function () { d.remove(); }, 320);
+  // снег должен вернуться на места мгновенно после закрытия окна, а не через секунду
+  setTimeout(function () {
+    try { d.remove(); } catch (e) {}
+    try { window.dispatchEvent(new Event('resize')); } catch (e) {}
+  }, 320);
 }
 function setText(node, text) { if (node.textContent !== text) node.textContent = text; }
 // шаги: что уже сделала (старые → новые), что делает сейчас и что в плане
@@ -366,6 +370,8 @@ function openDetails() {
   scrim.onclick = closeDetails;
   document.body.appendChild(wrap);
   detailsEl = wrap;
+  // мгновенно пересчитать сугробы под открытым окном
+  setTimeout(function () { try { window.dispatchEvent(new Event('resize')); } catch (e) {} }, 60);
   render();
   body.scrollTop = body.scrollHeight;
   // окно живое: перерисовываем по событиям ответа и раз в секунду (таймер шага)

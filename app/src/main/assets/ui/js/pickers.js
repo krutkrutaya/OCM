@@ -209,20 +209,8 @@ O.openModels=()=>{
       if(src)return h('span',{class:'model-ava'},h('img',{class:'model-photo',src,alt:'',draggable:false}))}
     return h('span',{class:'model-ava'},O.brandIcon(x.mid)||h('b',null,String(x.name||x.mid).trim().charAt(0).toUpperCase()))};
 
-  let curEffort=O.store.get('effort','Default');
-  const effortTxt=h('span',null,curEffort+' ›');
-  const effortCard=h('button',{class:'detached-card',onclick:()=>{
-    const levels=['Default','Low','Medium','High'];
-    const idx=(levels.indexOf(curEffort)+1)%levels.length;
-    curEffort=levels[idx];
-    O.store.set('effort',curEffort);
-    effortTxt.textContent=curEffort+' ›';
-    O.toast(O.tr('Reasoning effort: ','Усилие рассуждений: ')+curEffort,1500);
-  }},
-    h('div',{class:'detached-card-left'},
-      h('span',null,O.tr('Effort','Усилие')),
-      h('span',{class:'recommended-badge'},O.tr('Recommended','Рекомендуется'))),
-    h('div',{class:'detached-card-right'},effortTxt));
+  // карточка «Effort» из листа моделей удалена: уровень рассуждений выбирается
+  // в отдельном поповере над композером (реально меняет variant модели)
 
   const connectCard=h('button',{class:'detached-card',onclick:()=>{s.close();O.openConnect()}},
     h('div',{class:'detached-card-left'},
@@ -230,7 +218,7 @@ O.openModels=()=>{
       h('span',{style:{marginLeft:'6px'}},O.tr('Connect more providers','Подключить провайдеров (API ключи)'))),
     h('div',{class:'detached-card-right'},'›'));
 
-  const container=h('div',{class:'lc-models'},swRow,q,listEl,h('div',{class:'mdl-opts'},effortCard,connectCard));
+  const container=h('div',{class:'lc-models'},swRow,q,listEl,h('div',{class:'mdl-opts'},connectCard));
   const s=O.sheet(O.tr('Model','Модель'),container,{hud:true,closeRight:true});
   s.box.classList.add('model-sheet');
 
