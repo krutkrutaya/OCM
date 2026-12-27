@@ -108,6 +108,7 @@ struct App {
     lm: Mutex<Option<Child>>,
     lm_gen: std::sync::atomic::AtomicU64,
     asr: Mutex<AsrState>,
+    sse_gen: std::sync::atomic::AtomicU64,
 }
 
 type WsMap = Mutex<HashMap<String, Sender<tungstenite::Message>>>;
@@ -545,7 +546,7 @@ fn rpc(app: &Arc<App>, name: &str, args: &[Value]) -> Value {
         "extHttp" => { net_ext(app.clone(), args); Value::Null }
         "drop" => { let id = arg(args,0); let uid = app.uid(); let f = app.cache_dir(&uid).join("resp").join(id.replace(['/','\\'].as_ref(), "")); let _ = fs::remove_file(f); Value::Null }
         "sseStart" => { net_sse(app.clone()); Value::Null }
-        "sseStop" => Value::Null,
+        "sseStop" => { app.sse_gen.fetch_add(1, std::sync::atomic::Ordering::SeqCst); Value::Null }
         "wsOpen" => { net_ws(app.clone(), args); Value::Null }
         "wsSend" => { ws_send(app, arg(args,0), arg(args,1)); Value::Null }
         "wsClose" => { ws_close(app, arg(args,0)); Value::Null }
@@ -790,29 +791,33 @@ fn net_ext(app: Arc<App>, args: &[Value]) {
 }
 
 fn net_sse(app: Arc<App>) {
-    let port = app.core.lock().unwrap_or_else(|e| e.into_inner()).port;
-    let auth = app.core_auth();
-    thread::spawn(move || {
-        loop {
-            let url = format!("http://127.0.0.1:{}/global/event", port);
-            match ureq::get(&url).set("Authorization", &auth).set("Accept", "text/event-stream").call() {
-                Ok(r) => {
-                    app.emit("sse", json!({"t": "open"}));
-                    let reader = std::io::BufReader::new(r.into_reader());
-                    use std::io::BufRead;
-                    for line in reader.lines() {
-                        match line {
-                            Ok(l) => { if let Some(d) = l.strip_prefix("data:") { app.emit("sse", json!({"t": "data", "d": d.trim()})); } }
-                            Err(_) => break,
-                        }
+    // один активный цикл чтения /global/event: новый sseStart вытесняет старый,
+    // иначе после каждого reconnect к ядру оставались лишние циклы (дубли событий и лаги)
+    let my = app.sse_gen.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
+    thread::spawn(move || loop {
+        if app.sse_gen.load(std::sync::atomic::Ordering::SeqCst) != my { break; }
+        let port = app.core.lock().unwrap_or_else(|e| e.into_inner()).port;
+        if port == 0 { thread::sleep(Duration::from_millis(400)); continue; }
+        let auth = app.core_auth();
+        let url = format!("http://127.0.0.1:{}/global/event", port);
+        match ureq::get(&url).set("Authorization", &auth).set("Accept", "text/event-stream").call() {
+            Ok(r) => {
+                app.emit("sse", json!({"t": "open"}));
+                let reader = std::io::BufReader::new(r.into_reader());
+                use std::io::BufRead;
+                for line in reader.lines() {
+                    if app.sse_gen.load(std::sync::atomic::Ordering::SeqCst) != my { return; }
+                    match line {
+                        Ok(l) => { if let Some(d) = l.strip_prefix("data:") { app.emit("sse", json!({"t": "data", "d": d.trim()})); } }
+                        Err(_) => break,
                     }
                 }
-                Err(_) => {}
             }
-            app.emit("sse", json!({"t": "close"}));
-            if app.core.lock().unwrap_or_else(|e| e.into_inner()).port == 0 { break; }
-            thread::sleep(Duration::from_millis(1500));
+            Err(_) => {}
         }
+        if app.sse_gen.load(std::sync::atomic::Ordering::SeqCst) != my { break; }
+        app.emit("sse", json!({"t": "close"}));
+        thread::sleep(Duration::from_millis(1200));
     });
 }
 
@@ -1899,6 +1904,17 @@ impl Default for AsrState {
     fn default() -> Self { Self { api: None, rec: std::ptr::null_mut(), stream: std::ptr::null_mut(), active: false, last_rms: None } }
 }
 unsafe impl Send for AsrState {}
+impl Drop for AsrState {
+    fn drop(&mut self) {
+        if let Some(api) = self.api.take() {
+            unsafe {
+                if !self.stream.is_null() { (api.destroy_stream)(self.stream); self.stream = std::ptr::null_mut(); }
+                if !self.rec.is_null() { (api.destroy_recognizer)(self.rec); self.rec = std::ptr::null_mut(); }
+            }
+            // api (и DLL) выгружаются только после освобождения потока и распознавателя
+        }
+    }
+}
 
 fn asr_load_api() -> Result<SherpaApi, String> {
     let dir = resources_dir().join("asr").join("sherpa");
@@ -2158,6 +2174,7 @@ fn main() {
                 lm: Mutex::new(None),
                 lm_gen: std::sync::atomic::AtomicU64::new(0),
                 asr: Mutex::new(AsrState::default()),
+                sse_gen: std::sync::atomic::AtomicU64::new(0),
             });
 
             // локальный UI-сервер (std): SSE стримится без ожидания EOF.
