@@ -108,6 +108,73 @@ O.browseDir=(start,cb)=>{let path=start||'/root';
     list.append(h('button',{class:'btn wide',style:{marginTop:'10px'},onclick:async()=>{const n=await O.ask(O.tr('New folder','Новая папка'),O.tr('Name','Название'));if(!n)return;const rr=O.native.fs('mkdir',(path==='/'?'':path)+'/'+n);rr.ok?load():O.toast(rr.err||'Не удалось')}},O.icon('plus'),O.tr('New folder','Новая папка')))}
   load()};
 
+// ---- контекстное меню модели (ПКМ / долгое нажатие): reasoning, видимость, лимиты ----
+function openModelCtx(x,cx,cy,after){
+  const old=document.querySelector('.model-ctx');if(old)old.remove();
+  const close=()=>{const m=document.querySelector('.model-ctx');if(m)m.remove();document.removeEventListener('pointerdown',outside,true);document.removeEventListener('keydown',onKey,true)};
+  const outside=e=>{const m=document.querySelector('.model-ctx');if(m&&!m.contains(e.target))close()};
+  const onKey=e=>{if(e.key==='Escape')close()};
+  const info=O.modelInfo(x.pid,x.mid)||{};
+  const capIn=(info.capabilities&&info.capabilities.input)||{};
+  const variants=info.variants||{};
+  const varKeys=Object.keys(variants).filter(k=>k!=='none'&&k!=='off');
+  const levels=varKeys.length?['off'].concat(varKeys):O.reasoningLevels;
+  const isActive=()=>S.model&&S.model.providerID===x.pid&&S.model.modelID===x.mid;
+  const curLvl=()=>{const v=isActive()?S.variant:null;return (!v||v==='none'||v==='off')?'off':v};
+  const cap=k=>Boolean(capIn[k]);
+  const chip=(label,on,fn)=>h('button',{type:'button',class:'preset-chip'+(on?' on':''),onclick:fn},label);
+  const reopen=()=>{close();if(after)after();setTimeout(()=>openModelCtx(x,cx,cy,after),30)};
+  const section=(title,node,hint)=>h('div',{class:'model-ctx-sec'},h('div',{class:'model-ctx-h'},title),node,hint?h('div',{class:'model-ctx-hint'},hint):null);
+
+  // 1) reasoning level: показываем реально доступные у модели/провайдера варианты
+  const rChips=h('div',{class:'model-ctx-chips'},levels.map(l=>chip(O.variantLabel(l),isActive()&&curLvl()===l,async()=>{
+    const ok=await O.ensureReasoningLevel(x.pid,x.mid,l);
+    if(ok)reopen();
+  })));
+
+  // 2) что видит модель: картинки / видео / документы / аудио (кроме текста)
+  const TOGGLES=[['image',O.tr('Images','Картинки')],['video',O.tr('Video','Видео')],['pdf',O.tr('Documents','Документы')],['audio',O.tr('Audio','Аудио')]];
+  const vChips=h('div',{class:'model-ctx-chips'},TOGGLES.map(([k,label])=>chip(label,cap(k),async()=>{
+    const next={text:true,image:cap('image'),video:cap('video'),pdf:cap('pdf'),audio:cap('audio')};
+    next[k]=!next[k];
+    const arr=['text'];if(next.image)arr.push('image');if(next.video)arr.push('video');if(next.pdf)arr.push('pdf');if(next.audio)arr.push('audio');
+    try{await O.patchModelConfig(x.pid,x.mid,{attachment:arr.length>1,modalities:{input:arr,output:['text']}});reopen()}
+    catch(e){O.toast&&O.toast((e&&e.message)||String(e),2500)}
+  })));
+
+  // 3) контекст и выходные токены (если прозвон определил криво)
+  const lim=info.limit||{};
+  const inpStyle={width:'100%',minWidth:'0',padding:'7px 9px',borderRadius:'10px',border:'1px solid var(--line)',background:'var(--bg2)',color:'var(--fg)',fontSize:'12.5px'};
+  const ctxInp=h('input',{type:'number',class:'mono',value:String(lim.context||''),placeholder:'128000',style:inpStyle});
+  const outInp=h('input',{type:'number',class:'mono',value:String(lim.output||''),placeholder:'8192',style:inpStyle});
+  const saveLim=async()=>{
+    const c=parseInt(ctxInp.value,10)||0,o2=parseInt(outInp.value,10)||0;
+    if(c<1000||o2<128){O.toast&&O.toast(O.tr('Context ≥ 1000 and output ≥ 128','Контекст ≥ 1000 и выход ≥ 128'),2200);return}
+    try{
+      await O.patchModelConfig(x.pid,x.mid,{limit:Object.assign({},lim,{context:c,output:o2})});
+      O.toast&&O.toast(O.tr('Model limits saved','Лимиты модели сохранены'),1600);
+      reopen();
+    }catch(e){O.toast&&O.toast((e&&e.message)||String(e),2500)}
+  };
+  const lblStyle={display:'flex',flexDirection:'column',gap:'3px',fontSize:'10.5px',color:'var(--mut)',textTransform:'uppercase',letterSpacing:'.06em'};
+  const limRow=h('div',{style:{display:'grid',gridTemplateColumns:'1fr 1fr auto',gap:'6px',alignItems:'end'}},
+    h('label',{style:lblStyle},O.tr('Context','Контекст'),ctxInp),
+    h('label',{style:lblStyle},O.tr('Output','Выход'),outInp),
+    h('button',{type:'button',class:'btn sm pri',onclick:saveLim},O.tr('Save','Сохранить')));
+
+  const box=h('div',{class:'model-ctx'},
+    h('div',{class:'model-ctx-title'},h('b',null,x.name||x.mid),h('span',null,x.pname||x.pid)),
+    section(O.tr('Reasoning level','Уровень рассуждений'),rChips,
+      varKeys.length?null:O.tr('Variants will be added to the model config (reasoningEffort).','Варианты будут дописаны в конфиг модели (reasoningEffort).')),
+    section(O.tr('What the model can see','Что видит модель'),vChips),
+    section(O.tr('Tokens','Токены'),limRow));
+  document.body.append(box);
+  const w=box.offsetWidth,h0=box.offsetHeight;
+  box.style.left=Math.max(8,Math.min(cx,innerWidth-w-8))+'px';
+  box.style.top=Math.max(8,Math.min(cy,innerHeight-h0-8))+'px';
+  setTimeout(()=>{document.addEventListener('pointerdown',outside,true);document.addEventListener('keydown',onKey,true);box.classList.add('on')},0);
+}
+
 // ---- models / agents (Screenshot 2 exact match) ----
 O.openModels=()=>{
   let onlyFree=O.store.get('onlyFreeModels',false);
@@ -151,7 +218,7 @@ O.openModels=()=>{
     h('div',{class:'detached-card-right'},'›'));
 
   const container=h('div',{class:'lc-models'},swRow,q,listEl,h('div',{class:'mdl-opts'},effortCard,connectCard));
-  const s=O.sheet(O.tr('Model','Модель'),container,{hud:true});
+  const s=O.sheet(O.tr('Model','Модель'),container,{hud:true,closeRight:true});
   s.box.classList.add('model-sheet');
 
   function draw(){
@@ -234,6 +301,8 @@ O.openModels=()=>{
         ),
         isSel?O.icon('check','model-check'):null
       );
+      // ПКМ (или долгое нажатие) по модели — настройки модели: reasoning, видимость, лимиты
+      row.addEventListener('contextmenu',e=>{e.preventDefault();e.stopPropagation();openModelCtx(x,e.clientX,e.clientY,()=>{if(s.root.isConnected)draw()})});
       groupCard.append(row);
     });
     listEl.append(groupCard);

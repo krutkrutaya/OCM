@@ -164,6 +164,18 @@ impl App {
     fn host_path(&self, uid: &str, guest: &str) -> PathBuf {
         let g = guest.replace('\\', "/");
         let g = if g.starts_with('/') { g } else { format!("/{}", g) };
+        let state = self.user_dir(uid).join("state");
+        // совместимость: XDG-пути внутри /root теперь живут в state/ — ядро читает конфиг и auth оттуда
+        for (old, new) in [
+            ("/root/.local/share/opencode", state.join("data").join("opencode")),
+            ("/root/.config/opencode", state.join("config").join("opencode")),
+            ("/root/.cache/opencode", state.join("cache").join("opencode")),
+        ] {
+            if g == old || g.starts_with(&format!("{}/", old)) {
+                let rel = g.trim_start_matches(old).trim_start_matches('/');
+                return new.join(rel);
+            }
+        }
         if g == "/root" || g.starts_with("/root/") {
             let rel = g.trim_start_matches("/root").trim_start_matches('/');
             return self.home(uid).join(rel);
@@ -473,14 +485,15 @@ fn rpc(app: &Arc<App>, name: &str, args: &[Value]) -> Value {
         "ls" | "fs" | "readText" | "writeText" => file_op(app, name, args),
         "cfgRead" => {
             let uid = app.uid();
-            let f = app.home(&uid).join(".config").join("opencode").join("opencode.json");
+            // state/config/opencode/opencode.json (через шим /root/.config/opencode в host_path)
+            let f = app.resolve_any(&uid, "/root/.config/opencode/opencode.json");
             Value::String(fs::read_to_string(f).unwrap_or_default())
         }
         "cfgWrite" => {
             let uid = app.uid();
-            let dir = app.home(&uid).join(".config").join("opencode");
-            let _ = fs::create_dir_all(&dir);
-            match fs::write(dir.join("opencode.json"), arg(args, 0)) {
+            let f = app.resolve_any(&uid, "/root/.config/opencode/opencode.json");
+            if let Some(dir) = f.parent() { let _ = fs::create_dir_all(dir); }
+            match fs::write(&f, arg(args, 0)) {
                 Ok(_) => Value::Object(json!({"ok": true}).as_object().unwrap().clone()),
                 Err(e) => Value::Object(json!({"ok": false, "err": e.to_string()}).as_object().unwrap().clone()),
             }

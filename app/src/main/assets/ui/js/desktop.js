@@ -22,6 +22,8 @@
     };
     root.dataset.pcFiles=store.get('files',true)?'1':'0';
     root.dataset.pcSide=store.get('side',true)?'1':'0';
+    // плавное перетекание колонок при открытии/закрытии панелей (transition живёт только во время анимации)
+    const colAnim=()=>{root.classList.add('pc-cols-anim');clearTimeout(colAnim._t);colAnim._t=setTimeout(()=>root.classList.remove('pc-cols-anim'),460)};
 
     const st=document.createElement('style');
     st.textContent=[
@@ -220,11 +222,31 @@
       // кнопка отправки «выпрыгивает», когда появляется текст
       '@keyframes pcSendPop{0%{transform:scale(.7);opacity:.4}60%{transform:scale(1.12)}100%{transform:scale(1);opacity:1}}',
       'html[data-liry-pc][data-theme] #composer #send.ready{animation:pcSendPop .3s var(--pc-spring)}',
-      // появление иерархии/команд — пружинистый слайд с масштабом
-      '@keyframes pcPanelL{from{opacity:0;transform:translateX(-20px) scale(.985)}to{opacity:1;transform:none}}',
-      '@keyframes pcPanelR{from{opacity:0;transform:translateX(20px) scale(.985)}to{opacity:1;transform:none}}',
-      'html[data-liry-pc][data-theme] #pane-files{animation:pcPanelL .34s cubic-bezier(.2,.9,.25,1.05) both !important}',
-      'html[data-liry-pc][data-theme] #pane-side{animation:pcPanelR .34s cubic-bezier(.2,.9,.25,1.05) both !important}',
+      // появление иерархии/команд — заметный пружинистый выезд сбоку + перетекание колонок
+      '@keyframes pcPanelL{from{opacity:0;transform:translateX(-56px)}to{opacity:1;transform:none}}',
+      '@keyframes pcPanelR{from{opacity:0;transform:translateX(56px)}to{opacity:1;transform:none}}',
+      '@keyframes pcPanelIn{from{opacity:0;transform:scale(.96)}to{opacity:1;transform:none}}',
+      'html[data-liry-pc][data-theme] #pane-files{animation:pcPanelL .36s cubic-bezier(.22,.9,.24,1.02) both !important}',
+      'html[data-liry-pc][data-theme] #pane-side{animation:pcPanelR .36s cubic-bezier(.22,.9,.24,1.02) both !important}',
+      '@keyframes pcColsIn{from{opacity:0;transform:scale(.97)}to{opacity:1;transform:none}}',
+      'html[data-liry-pc].pc-cols-anim #main{transition:grid-template-columns .32s var(--pc-ease)}',
+      'html[data-liry-pc].pc-cols-anim #top.liry-top,html[data-liry-pc].pc-cols-anim #banner{transition:left .32s var(--pc-ease),right .32s var(--pc-ease)}',
+      // нажатие кнопок-переключателей панелей: подпрыгивание и «нажатое» состояние
+      '@keyframes pcTglPop{0%{transform:scale(1)}35%{transform:scale(.8)}70%{transform:scale(1.14)}100%{transform:scale(1)}}',
+      'html[data-liry-pc][data-theme] .pc-tgl.pc-pop{animation:pcTglPop .34s var(--pc-spring)}',
+      'html[data-liry-pc][data-theme] .pc-tgl.on{background:var(--fg) !important;color:var(--bg) !important;box-shadow:0 4px 14px color-mix(in srgb,var(--fg) 28%,transparent)}',
+      // меню сообщения на ПК — компактный поповер у сообщения, а не шторка на весь экран
+      'html[data-liry-pc][data-theme] .mm{background:transparent}',
+      'html[data-liry-pc][data-theme] .mm-col{width:300px;max-width:calc(100vw - 16px);max-height:calc(100vh - 16px);gap:6px}',
+      'html[data-liry-pc][data-theme] .mm-msg{max-width:100%;max-height:none;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;padding:8px 12px;border-radius:14px;font-size:12.5px;line-height:1.4;box-shadow:0 6px 22px rgba(0,0,0,.12)}',
+      'html[data-liry-pc][data-theme] .mm-react{gap:0;padding:4px 6px}',
+      'html[data-liry-pc][data-theme] .mm-r{width:34px;height:34px;font-size:19px}',
+      'html[data-liry-pc][data-theme] .mm-r:hover{transform:scale(1.18);background:color-mix(in srgb,var(--lc-t) 8%,transparent)}',
+      'html[data-liry-pc][data-theme] .mm-card{width:100%;box-shadow:0 14px 40px rgba(0,0,0,.2)}',
+      'html[data-liry-pc][data-theme] .mm-it{padding:8px 12px;font-size:13.5px;border-radius:11px}',
+      'html[data-liry-pc][data-theme] .mm-it:hover{background:var(--bg3)}',
+      'html[data-liry-pc][data-theme] .mm-it .ic{width:16px;height:16px}',
+      'html[data-liry-pc][data-theme] .mm-sep{height:1px;background:var(--line);margin:4px 8px}',
       'html[data-liry-pc][data-theme] #tree .tn:hover,html[data-liry-pc][data-theme] #tree .modern-tree .li:hover{transform:translateX(2px)}',
     ].join('\n');
     document.head.append(st);
@@ -518,14 +540,18 @@
         const b=O.h('button',{class:'pill-ibtn pc-tgl'+(root.dataset['pc'+key]==='1'?' on':''),title:label,'aria-label':label,onclick:onClick},O.icon?O.icon(ic):null);
         return b;
       };
-      const tFiles=mk('folder','Иерархия файлов','Files',()=>{
+      // плавно перетекаем колонки при открытии/закрытии панели (transition включается только на время анимации)
+      const pop=b=>{if(!b)return;b.classList.remove('pc-pop');void b.offsetWidth;b.classList.add('pc-pop');setTimeout(()=>b.classList.remove('pc-pop'),380)};
+      const tFiles=mk('folder',O.tr('File hierarchy','Иерархия файлов'),'Files',()=>{
         const v=root.dataset.pcFiles==='1';
+        colAnim();pop(tFiles);
         root.dataset.pcFiles=v?'0':'1';store.set('files',!v);
         tFiles.classList.toggle('on',!v);
         if(!v&&O.refreshFiles)O.refreshFiles(false);
       });
-      const tSide=mk('terminal','Команды и терминал','Side',()=>{
+      const tSide=mk('terminal',O.tr('Commands & terminal','Команды и терминал'),'Side',()=>{
         const v=root.dataset.pcSide==='1';
+        colAnim();pop(tSide);
         root.dataset.pcSide=v?'0':'1';store.set('side',!v);
         tSide.classList.toggle('on',!v);
         if(!v&&O.termShown)setTimeout(()=>O.termShown(),300);
@@ -545,14 +571,14 @@
           const orig=O.setTab.bind(O);
           const wrapped=t=>{
             if(t==='files'){
-              if(root.dataset.pcFiles!=='1'){root.dataset.pcFiles='1';store.set('files',true)}
+              if(root.dataset.pcFiles!=='1'){colAnim();root.dataset.pcFiles='1';store.set('files',true)}
               const b=O.$('#top .top-right-pill .pc-tgl');if(b)b.classList.add('on');
               if(O.refreshFiles)O.refreshFiles(false);
               orig('chat');root.dataset.tab='chat';
               return;
             }
             if(t==='term'||t==='changes'){
-              if(root.dataset.pcSide!=='1'){root.dataset.pcSide='1';store.set('side',true)}
+              if(root.dataset.pcSide!=='1'){colAnim();root.dataset.pcSide='1';store.set('side',true)}
               const bs=O.$('#top .top-right-pill .pc-tgl');if(bs)bs.classList.add('on');
             }
             orig(t);

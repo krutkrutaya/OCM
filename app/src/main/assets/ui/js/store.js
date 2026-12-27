@@ -441,6 +441,55 @@ O.setVariant=v=>{
   if(S.sid)O.store.set('session.variant.'+S.sid,v);
   bus.emit('meta');
 };
+// ---- настройка конкретной модели (ПКМ в списке моделей / ползунок reasoning) ----
+// Патч уходит в конфиг ядра (PATCH /global/config глубоко мержит), затем ядро перезагружает
+// конфиг (instance/dispose) и O.loadMeta() обновляет S.providers.
+O.patchModelConfig=async(pid,mid,patch)=>{
+  if(S.up){
+    try{
+      await api('PATCH','/global/config',{provider:{[pid]:{models:{[mid]:patch}}}},{dir:false,timeout:10000});
+      try{await api('POST','/instance/dispose',null)}catch(_){}
+      await new Promise(r=>setTimeout(r,250));
+      await O.loadMeta();
+      return true;
+    }catch(e){}
+  }
+  // офлайн: пишем на диск (cfgRead/cfgWrite указывают в state/config/opencode)
+  const obj=O.readCfgObj();
+  const prov=obj.provider[pid]||(obj.provider[pid]={name:pid,models:{}});
+  prov.models=prov.models||{};
+  prov.models[mid]=Object.assign({},prov.models[mid]||{},patch);
+  const w=O.native.cfgWrite(JSON.stringify(obj,null,2));
+  if(!w.ok)throw new Error(w.err||'Ошибка записи opencode.json');
+  await O.loadMeta();
+  return true;
+};
+// Варианты reasoningEffort для OpenAI-совместимых провайдеров (open/low/medium/high/xhigh/max)
+const REASON_VARIANTS={low:{reasoningEffort:'low'},medium:{reasoningEffort:'medium'},high:{reasoningEffort:'high'},xhigh:{reasoningEffort:'xhigh'},max:{reasoningEffort:'max'}};
+O.reasoningLevels=['off','low','medium','high','xhigh','max'];
+O.variantLabel=v=>{
+  if(!v)return 'Off';
+  const m={none:'Off',off:'Off'};
+  return m[v]||(String(v).charAt(0).toUpperCase()+String(v).slice(1));
+};
+// Уровень рассуждений для модели: 'off' → без variant (или none, если он есть),
+// иначе выбираем существующий variant, а если его нет — дописываем варианты в конфиг модели.
+O.ensureReasoningLevel=async(pid,mid,level)=>{
+  const info=O.modelInfo(pid,mid)||{};
+  const vars=info.variants||{};
+  if(!S.model||S.model.providerID!==pid||S.model.modelID!==mid)O.setModel(pid,mid);
+  if(level==='off'){
+    O.setVariant(vars.none?'none':(vars.off?'off':null));
+    return true;
+  }
+  if(vars[level]){O.setVariant(level);return true}
+  const merged=Object.assign({},REASON_VARIANTS,vars);
+  try{
+    await O.patchModelConfig(pid,mid,{reasoning:true,variants:merged});
+    O.setVariant(level);
+    return true;
+  }catch(e){O.toast&&O.toast((e&&e.message)||'Не удалось сохранить уровень рассуждений',2500);return false}
+};
 
 O.loadSessions=async()=>{
   try{const l=await api('GET','/session');S.sessions=l.filter(s=>!s.parentID&&!/^OCM:/.test(s.title||'')).sort((a,b)=>b.time.updated-a.time.updated);S.offline=false;O.kv.set('sessions:'+S.dir,S.sessions)}

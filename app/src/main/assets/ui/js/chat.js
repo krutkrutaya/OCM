@@ -6,6 +6,7 @@ const nickPrompt=()=>{const n=O.nick?O.nick():'';return n?'The user\'s name is '
 const sendAgent=()=>O.voiceChatActive&&S.agent==='build'&&!onDevice()&&S.agents.some(a=>a.name==='liry-voice')?'liry-voice':onDevice()&&S.agent==='build'&&S.agents.some(a=>a.name==='liry-local')?'liry-local':S.agent;
 const selfCheck=()=>!O.voiceChatActive&&O.store.get('selfCheck',true)&&S.agent==='build'?'Self-check is on: after finishing a task that changed files, test the result yourself, fix the bugs you find, then make one round of improvements within the scope of the request before answering.':'';
 const msgEls=new Map(),partEls=new Map(),open=new Set(),timers=new Map();
+let effortTxt=null,effortBtn=null,effortPop=null;
 let atts=[],pathAtts=[],mentions=[],stick=true,revKey='',trail=[],lastModelKey='',wdNudges=0,attSeq=0;
 O.rel=p=>{p=String(p||'');return S.dir&&p.startsWith(S.dir+'/')?p.slice(S.dir.length+1):p};
 const cur=()=>S.sessions.find(x=>x.id===S.sid)||O.child(S.sid);
@@ -76,13 +77,66 @@ O.chatInit=root=>{
   agentChip=h('button',{class:'hud-pill agent-pill',onclick:()=>O.openAgents()},h('span',null,'Build'),O.icon('chevD'));
   modelChip=h('button',{class:'hud-pill model-pill',onclick:()=>O.openModels()},h('span',null,O.tr('Select model','Выбрать модель')),O.icon('chevD'));
   const micBtn=h('button',{class:'hud-icon-btn mic-btn',title:O.tr('Dictate','Диктовка'),onclick:onMic},O.icon('mic'));
+  // reasoning effort: ползунок в стиле Codex (off/low/medium/high/xhigh/max) слева от микрофона
+  effortTxt=h('span',{class:'effort-val'},O.variantLabel(S.variant));
+  effortBtn=h('button',{class:'hud-pill effort-pill',title:O.tr('Reasoning effort','Уровень рассуждений'),onclick:e=>{e.stopPropagation();toggleEffortPop()}},O.icon('bulb'),effortTxt,O.icon('chevD'));
   sendBtn=h('button',{id:'send',onclick:onSend},O.icon('send'));
   const cbarLeft=h('div',{class:'cbar-left'},plusBtn,agentChip,modelChip);
-  const cbarRight=h('div',{class:'cbar-right'},micBtn,sendBtn);
+  const cbarRight=h('div',{class:'cbar-right'},effortBtn,micBtn,sendBtn);
   const cbarRow=h('div',{class:'cbar-row'},cbarLeft,cbarRight);
   comp=h('div',{id:'composer'},popEl,h('div',{class:'cbox'},nokeyEl,attsEl,ta,cbarRow),fileIn);
   const wrap=h('div',{class:'chat-msgs-wrap',style:{position:'relative',flex:1,minHeight:0,display:'flex',flexDirection:'column'}},msgsEl,jumpEl);
   root.append(wrap,revEl,todoEl,statusEl,dockEl,comp);
+  // ---- ползунок reasoning effort (в стиле Codex): перетаскивание/клик по шкале, реально меняет variant ----
+  const effortOut=e=>{if(effortPop&&!effortPop.contains(e.target)&&!effortBtn.contains(e.target))closeEffortPop()};
+  function closeEffortPop(){if(effortPop){const p=effortPop;effortPop=null;p.classList.remove('on');setTimeout(()=>{try{p.remove()}catch(_){}},180);document.removeEventListener('pointerdown',effortOut,true);effortBtn.classList.remove('on')}}
+  function toggleEffortPop(){
+    if(effortPop){closeEffortPop();return}
+    const m=S.model;if(!m){O.toast&&O.toast(O.tr('Select a model first','Сначала выберите модель'));return}
+    const info=O.modelInfo(m.providerID,m.modelID)||{};
+    const vars=info.variants||{};
+    const varKeys=Object.keys(vars).filter(k=>k!=='none'&&k!=='off');
+    const levels=varKeys.length?['off'].concat(varKeys):O.reasoningLevels;
+    const curKey=()=>{const v=S.variant;return (!v||v==='none'||v==='off')?'off':v};
+    let cur=levels.indexOf(curKey());if(cur<0)cur=0;
+    const n=levels.length;
+    const pos=i=>n>1?(i/(n-1))*100:0;
+    const rail=h('div',{class:'effort-rail'});
+    const fill=h('div',{class:'effort-fill'});
+    const dots=levels.map((l,i)=>h('i',{class:'effort-dot',style:{left:pos(i)+'%'}}));
+    const thumb=h('div',{class:'effort-thumb',style:{left:pos(cur)+'%'}});
+    const headVal=h('b',null,O.variantLabel(levels[cur]));
+    const labels=h('div',{class:'effort-labels'},levels.map((l,i)=>h('button',{type:'button',onclick:()=>applyEffort(i,true)},O.variantLabel(l))));
+    const track=h('div',{class:'effort-track',role:'slider','aria-valuemin':'0','aria-valuemax':String(n-1),'aria-valuenow':String(cur)},rail,fill,...dots,thumb);
+    const pop=h('div',{class:'effort-pop'},
+      h('div',{class:'effort-head'},h('span',null,O.tr('Reasoning effort','Уровень рассуждений')),headVal),track,labels);
+    document.body.append(pop);effortPop=pop;effortBtn.classList.add('on');
+    const paint=i=>{cur=i;fill.style.width=pos(i)+'%';thumb.style.left=pos(i)+'%';headVal.textContent=O.variantLabel(levels[i]);
+      labels.querySelectorAll('button').forEach((b,k)=>b.classList.toggle('on',k===i));
+      dots.forEach((d,k)=>d.classList.toggle('on',k===i));track.setAttribute('aria-valuenow',String(i))};
+    let dragging=false,lastCommitted=levels.indexOf(curKey());
+    const idxFromX=x=>{const r=track.getBoundingClientRect();if(!r.width)return cur;return Math.max(0,Math.min(n-1,Math.round((x-r.left)/r.width*(n-1))))};
+    async function applyEffort(i,commit){
+      if(i!==cur)paint(i);
+      if(!commit||i===lastCommitted)return;
+      lastCommitted=i;
+      await O.ensureReasoningLevel(m.providerID,m.modelID,levels[i]);
+      updateChips();
+    }
+    track.addEventListener('pointerdown',e=>{dragging=true;track.classList.add('drag');try{track.setPointerCapture(e.pointerId)}catch(_){}paint(idxFromX(e.clientX))});
+    track.addEventListener('pointermove',e=>{if(dragging)paint(idxFromX(e.clientX))});
+    const endDrag=e=>{if(!dragging)return;dragging=false;track.classList.remove('drag');applyEffort(idxFromX(e.clientX),true)};
+    track.addEventListener('pointerup',endDrag);track.addEventListener('pointercancel',endDrag);
+    paint(cur);
+    requestAnimationFrame(()=>{
+      const br=effortBtn.getBoundingClientRect(),pw=pop.offsetWidth,ph=pop.offsetHeight;
+      let left=br.left+br.width/2-pw/2;left=Math.max(8,Math.min(left,innerWidth-pw-8));
+      let top=br.top-ph-10;if(top<8)top=br.bottom+10;
+      pop.style.left=left+'px';pop.style.top=top+'px';
+      pop.classList.add('on');
+    });
+    setTimeout(()=>{document.addEventListener('pointerdown',effortOut,true)},0);
+  }
   bus.on('open',()=>{renderAll();if(pending)showPending()});
   // отправить готовый ответ из кнопки-предложения, не трогая набранный черновик
   O.sendQuick=text=>{if(busy()||pending){O.toast('Подождите, Лири ещё отвечает');return false}const draft=ta.value;ta.value=text;onSend();ta.value=draft;onInput();return true};
@@ -238,6 +292,19 @@ function buildMsg(m){
   const skip='a,button,summary,input,textarea,pre,img,video,.codeblock,.st-line,.ocm-media-card,.m-meta,.lc-viz,.lc-choices,.att-grid,.ig-card,.ig-prompt';
   const tap=e=>{if(e.target.closest(skip)||(getSelection&&String(getSelection()).length))return;e.preventDefault();msgActions(m)};
   el.addEventListener('click',tap);el.addEventListener('contextmenu',tap);
+  // ПКМ (долгое нажатие) по картинке/вложению: скачать, скопировать, отредактировать + действия сообщения
+  el.addEventListener('contextmenu',e=>{
+    const t=e.target;
+    const node=t&&t.closest?t.closest('img,.ocm-media-card,.fcard,.ig-card'):null;
+    if(!node)return;
+    const imgEl=node.tagName==='IMG'?node:(node.querySelector&&node.querySelector('img'));
+    const pe=node.closest('.part');const p=pe&&pe._p;
+    const src=(p&&(p.url||p.uri))||(imgEl&&imgEl.src)||'';
+    if(!src)return;
+    e.preventDefault();e.stopPropagation();
+    const fname=(p&&(p.filename||p.name))||O.basename(String(src).split('?')[0])||'image.png';
+    msgActions(m,{src,fname});
+  });
   msgEls.set(m.info.id,el);syncParts(el,m);metaUpdate(el,m);return el}
 function showPart(m,p){
   if(m.info.role==='user')return(p.type==='text'&&!p.synthetic&&!p.ignored)||p.type==='file'||p.type==='agent';
@@ -571,7 +638,7 @@ function prevUserMsg(m){
   for(let k=i-1;k>=0;k--)if(list[k].info.role==='user')return list[k];
   return null;
 }
-function msgActions(m){
+function msgActions(m,img){
   const el=msgEls.get(m.info.id);if(!el)return;
   const isUser=m.info.role==='user',src=isUser?m:prevUserMsg(m);
   const info=[];const i=m.info;
@@ -579,7 +646,7 @@ function msgActions(m){
   if(i.time&&i.time.completed&&i.time.created)info.push(((i.time.completed-i.time.created)/1000).toFixed(1)+' с');
   if(i.tokens&&(i.tokens.output||i.tokens.input))info.push(O.fmtK((i.tokens.input||0)+(i.tokens.output||0))+' ток.');
   if(i.cost)info.push('$'+i.cost.toFixed(4));
-  O.msgMenu(el,m,{text:msgText(m),info:info.join(' · '),
+  O.msgMenu(el,m,{text:msgText(m),info:info.join(' · '),img:img||null,
     retry:src?()=>reuseUserText(src):null,
     exportMd:()=>exportSessionMd(),
     revert:isUser&&!i.img?()=>revertTo(m):null,
@@ -1051,6 +1118,8 @@ function updateChips(){
   else if(m)mName=m.modelID;
   const spanMo=modelChip.querySelector('span');
   if(spanMo)spanMo.textContent=mName;
+  if(effortTxt)effortTxt.textContent=O.variantLabel(m?S.variant:null);
+  if(effortBtn)effortBtn.classList.toggle('hide',!m);
   const mk=m?(m.providerID+'/'+m.modelID):'';
   lastModelKey=mk;
   const nokey=!m&&S.up;
@@ -1172,6 +1241,15 @@ function addFiles(files){
   return true;
 }
 function onFiles(){const files=[...fileIn.files];fileIn.value='';addFiles(files)}
+// прикрепить картинку по URL/пути (например, «Редактировать» из ПКМ по фото)
+O.attachImageFromUrl=async(src,fname)=>{
+  try{
+    const r=await fetch(src);if(!r.ok)throw new Error('HTTP '+r.status);
+    const b=await r.blob();
+    const f=new File([b],fname||'image.png',{type:b.type||'image/png'});
+    addFiles([f]);return true;
+  }catch(e){O.toast&&O.toast(O.tr('Could not attach the image','Не удалось прикрепить картинку'),2200);return false}
+};
 // Ctrl+V в поле ввода: картинка/файл из буфера становится вложением
 addEventListener('paste',e=>{
   if(!comp||!comp.contains(document.activeElement))return;

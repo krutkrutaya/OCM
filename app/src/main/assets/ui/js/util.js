@@ -60,11 +60,13 @@ O.sheet=(title,body,opts)=>{opts=opts||{};
   api.close=()=>{if(!api.root.isConnected)return;api.root.classList.remove('on');setTimeout(()=>{if(api.root.isConnected)api.root.remove()},260);const i=stack.indexOf(api);if(i>=0)stack.splice(i,1);opts.onClose&&opts.onClose()};
   
   const handle=(!opts.drawer&&!opts.full&&!opts.bare)?h('div',{class:'sh-drag-handle'}):null;
+  const closeBtn=h('button',{class:'sh-close-btn',onclick:api.close},O.icon('x'));
   const header=opts.hud
     ?h('div',{class:'sh-header-row'},
-        h('button',{class:'sh-close-btn',onclick:api.close},O.icon('x')),
+        opts.closeRight?h('span',{style:{width:'32px'}}):closeBtn,
         h('span',{class:'sh-title'},title),
-        opts.actions||h('span',{style:{width:'32px'}}))
+        opts.closeRight?h('span',{style:{display:'flex',alignItems:'center',gap:'4px'}},opts.actions||null,closeBtn):(opts.actions||h('span',{style:{width:'32px'}}))
+      )
     :h('div',{class:'sh-h'},
         h('button',{class:'ibtn',onclick:api.close},O.icon(opts.drawer?'x':'chevL')),
         h('b',{class:'grow'},title),

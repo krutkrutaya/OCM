@@ -3012,3 +3012,52 @@ a:hover {
   color: var(--mut);
   font-size: 13px;
 }
+
+/* ==========================================================================
+   Контекстное меню модели (ПКМ / долгое нажатие в списке моделей)
+   ========================================================================== */
+.model-ctx{
+  position:fixed;z-index:600;width:330px;max-width:calc(100vw - 16px);max-height:calc(100vh - 16px);
+  overflow-y:auto;padding:12px 12px 10px;border-radius:18px;
+  background:var(--sheet,var(--card,#fff));color:var(--lc-t,var(--fg));
+  border:1px solid var(--line);box-shadow:0 20px 52px rgba(0,0,0,.28);
+  opacity:0;transform:translateY(6px) scale(.98);transform-origin:top left;
+  transition:opacity .16s ease,transform .2s cubic-bezier(.25,1.3,.5,1);
+}
+.model-ctx.on{opacity:1;transform:none}
+.model-ctx-title{display:flex;align-items:baseline;gap:8px;padding:0 2px 8px;min-width:0}
+.model-ctx-title b{font:700 14px var(--lc-font,inherit);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.model-ctx-title span{font-size:11px;color:var(--mut);flex:none}
+.model-ctx-sec{padding:9px 2px 4px;border-top:1px solid var(--line)}
+.model-ctx-h{font:600 11px var(--lc-font,inherit);letter-spacing:.06em;text-transform:uppercase;color:var(--mut);margin-bottom:6px}
+.model-ctx-chips{display:flex;flex-wrap:wrap;gap:6px}
+.model-ctx-hint{font-size:11px;color:var(--mut);line-height:1.35;margin-top:6px}
+
+/* ==========================================================================
+   Ползунок reasoning effort (в стиле Codex) в композере
+   ========================================================================== */
+.effort-pill{gap:5px}
+.effort-pill .effort-val{font-weight:600}
+.effort-pill.on{background:var(--fg) !important;color:var(--bg) !important}
+.effort-pop{
+  position:fixed;z-index:610;width:300px;max-width:calc(100vw - 16px);padding:14px 16px 12px;border-radius:18px;
+  background:var(--sheet,var(--card,#fff));color:var(--lc-t,var(--fg));
+  border:1px solid var(--line);box-shadow:0 20px 52px rgba(0,0,0,.28);
+  opacity:0;transform:translateY(8px) scale(.97);transform-origin:bottom center;
+  transition:opacity .16s ease,transform .22s cubic-bezier(.25,1.35,.5,1);
+}
+.effort-pop.on{opacity:1;transform:none}
+.effort-head{display:flex;align-items:baseline;justify-content:space-between;margin-bottom:14px}
+.effort-head span{font:600 11px var(--lc-font,inherit);letter-spacing:.07em;text-transform:uppercase;color:var(--mut)}
+.effort-head b{font:700 14px var(--lc-font,inherit)}
+.effort-track{position:relative;height:26px;margin:0 4px;cursor:pointer;touch-action:none}
+.effort-rail{position:absolute;left:0;right:0;top:50%;height:4px;margin-top:-2px;border-radius:2px;background:color-mix(in srgb,var(--fg) 14%,transparent)}
+.effort-fill{position:absolute;left:0;top:50%;height:4px;margin-top:-2px;border-radius:2px;background:var(--fg);transition:width .22s cubic-bezier(.25,1.3,.5,1)}
+.effort-dot{position:absolute;top:50%;width:6px;height:6px;margin:-3px 0 0 -3px;border-radius:50%;background:color-mix(in srgb,var(--fg) 30%,transparent);transition:transform .2s cubic-bezier(.25,1.4,.5,1),background .18s}
+.effort-dot.on{background:var(--fg);transform:scale(1.35)}
+.effort-thumb{position:absolute;top:50%;width:18px;height:18px;margin:-9px 0 0 -9px;border-radius:50%;background:var(--fg);box-shadow:0 0 0 4px color-mix(in srgb,var(--fg) 16%,transparent);transition:left .22s cubic-bezier(.25,1.35,.5,1),transform .15s ease}
+.effort-track.drag .effort-thumb{transition:transform .15s ease;transform:scale(1.18)}
+.effort-labels{display:flex;justify-content:space-between;margin:8px 4px 0;gap:2px}
+.effort-labels button{flex:1;padding:3px 0;border:0;background:transparent;color:var(--mut);font:600 10px var(--lc-font,inherit);letter-spacing:.04em;text-transform:uppercase;cursor:pointer;border-radius:6px;transition:color .16s,transform .16s}
+.effort-labels button:hover{color:var(--fg);transform:translateY(-1px)}
+.effort-labels button.on{color:var(--fg)}

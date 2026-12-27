@@ -238,6 +238,21 @@ O.openFavorites=()=>{
 };
 
 /* ---------- меню сообщения: реакции сверху, действия снизу ---------- */
+// копирование картинки в буфер (через canvas); если не вышло — копируем ссылку
+async function copyImage(src){
+  try{
+    const img=new Image();img.crossOrigin='anonymous';img.src=src;await img.decode();
+    const cv=document.createElement('canvas');cv.width=img.naturalWidth;cv.height=img.naturalHeight;
+    cv.getContext('2d').drawImage(img,0,0);
+    const blob=await new Promise(r=>cv.toBlob(r,'image/png'));
+    if(!blob)throw new Error('no blob');
+    await navigator.clipboard.write([new ClipboardItem({'image/png':blob})]);
+    O.toast&&O.toast(tr('Image copied','Картинка скопирована'),1200);
+  }catch(e){
+    try{O.native.copy(src)}catch(_){}
+    O.toast&&O.toast(tr('Copied image link','Скопирована ссылка на картинку'),1500);
+  }
+}
 let menu=null;
 function closeMenu(){if(!menu)return false;menu.remove();menu=null;return true}
 const back=O.back;O.back=()=>closeMenu()||(back?back():false);
@@ -266,7 +281,18 @@ O.msgMenu=(el,m,a)=>{
     a.revert?item('undo',tr('Undo from here','Отменить отсюда'),a.revert,true):null,
     a.fork?item('branch',tr('Branch from here','Новая ветка отсюда'),a.fork):null,
     a.exportMd?item('doc',tr('Export chat','Экспорт чата'),a.exportMd):null);
+  // ПКМ по картинке: скачать / скопировать / отредактировать + обычные действия сообщения
+  const imgBlock=a.img?[
+    item('download',tr('Download image','Скачать картинку'),()=>{try{O.native.saveImage(a.img.src,a.img.fname)}catch(e){}}),
+    item('copy',tr('Copy image','Копировать картинку'),()=>copyImage(a.img.src)),
+    item('edit',tr('Edit image','Редактировать'),()=>{
+      if(!O.attachImageFromUrl)return;
+      O.attachImageFromUrl(a.img.src,a.img.fname).then(ok=>{if(ok&&O.insertText)O.insertText(tr('Edit this image: ','Отредактируй эту картинку: '))});
+    }),
+    h('div',{class:'mm-sep'})
+  ]:null;
   const card=h('div',{class:'mm-card'},
+    ...(imgBlock||[]),
     item('undo',tr('Reply','Ответить'),()=>O.setQuote(text)),
     item('copy',tr('Copy','Копировать'),()=>O.native.copy(text)),
     item('edit',tr('Select text','Выделить'),()=>O.sheet(tr('Select text','Выделить текст'),h('div',{class:'mm-select'},text),{})),
@@ -281,7 +307,18 @@ O.msgMenu=(el,m,a)=>{
   menu=h('div',{class:'mm',onclick:e=>{if(e.target===menu||e.target===col)closeMenu()}},col);
   document.body.append(menu);
   function place(){
-    const vh=window.innerHeight,h0=col.offsetHeight,top=Math.max(12,Math.min(rect.top-bar.offsetHeight-10,vh-h0-12));
+    const vh=window.innerHeight,h0=col.offsetHeight;
+    const pc=document.documentElement.hasAttribute('data-liry-pc');
+    if(pc){
+      // десктоп: компактный поповер у самого сообщения, а не во весь экран
+      const vw=window.innerWidth,cw=col.offsetWidth||300;
+      let left=user?rect.right-cw:rect.left;
+      left=Math.max(8,Math.min(left,vw-cw-8));
+      let top=Math.max(8,Math.min(rect.top,vh-h0-8));
+      col.style.left=left+'px';col.style.right='auto';col.style.top=top+'px';
+      return;
+    }
+    const top=Math.max(12,Math.min(rect.top-bar.offsetHeight-10,vh-h0-12));
     col.style.top=top+'px';
   }
   place();
