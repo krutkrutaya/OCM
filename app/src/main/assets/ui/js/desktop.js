@@ -27,7 +27,7 @@
     st.textContent=[
       'html[data-liry-pc][data-theme]{',
       '  --sai-t:34px !important;',
-      '  --pc-rail:0px; --pc-sess:272px; --pc-files:256px; --pc-side:312px;',
+      '  --pc-rail:0px; --pc-sess:272px; --pc-files:256px; --pc-side:380px;',
       '  --pc-ease:cubic-bezier(.2,.7,.2,1);',
       '}',
       'html[data-liry-pc][data-theme][data-pc-files="0"]{--pc-files:0px}',
@@ -61,12 +61,17 @@
       'html[data-liry-pc][data-theme] #pane-news{grid-column:3;grid-row:1;min-width:0;min-height:0;display:none !important}',
       'html[data-liry-pc][data-theme][data-tab="news"] #pane-news{display:flex !important}',
       'html[data-liry-pc][data-theme][data-tab="news"] #pane-chat{display:none !important}',
-      'html[data-liry-pc][data-theme] #pane-side{grid-column:4;grid-row:1;display:flex !important;min-width:0;min-height:0;overflow:hidden;border-left:1px solid var(--line);padding-top:10px !important;padding-right:8px !important}',
+      'html[data-liry-pc][data-theme] #pane-side{grid-column:4;grid-row:1;display:flex !important;flex-direction:column !important;align-items:stretch !important;width:auto !important;max-width:none !important;min-width:0;min-height:0;overflow:hidden;border-left:1px solid var(--line);padding-top:10px !important}',
       'html[data-liry-pc][data-theme][data-pc-side="0"] #pane-side{display:none !important}',
+      'html[data-liry-pc][data-theme] #pane-side>*{width:100% !important;max-width:100% !important;min-width:0}',
       // правая панель не должна обрезать вкладки и командную строку
-      'html[data-liry-pc][data-theme] #pane-side :is(.tsub,.cmdline,#side-tabs){flex-wrap:wrap;gap:4px;min-width:0;max-width:100%}',
+      'html[data-liry-pc][data-theme] #pane-side :is(.tsub,.cmdline,#side-tabs){flex-wrap:nowrap !important;gap:6px;min-width:0;max-width:100%}',
       'html[data-liry-pc][data-theme] #pane-side :is(.tsub,#side-tabs) button{min-width:0;white-space:nowrap}',
-      'html[data-liry-pc][data-theme] #pane-side .cmdline input{min-width:0;flex:1 1 120px}',
+      'html[data-liry-pc][data-theme] #pane-side .tsub{padding:0 12px 10px !important}',
+      'html[data-liry-pc][data-theme] #pane-side .cmdline{padding:10px 12px 12px !important}',
+      'html[data-liry-pc][data-theme] #pane-side .cmdline input{min-width:0;flex:1 1 auto}',
+      'html[data-liry-pc][data-theme] #pane-side :is(#agentlog,#xwrap){margin:0 12px !important}',
+      'html[data-liry-pc][data-theme] #top .top-right-pill{margin-left:auto}',
 
       // чат по центру, читаемая колонка
       'html[data-liry-pc][data-theme] #msgs{max-width:900px;margin:0 auto;width:100%}',
@@ -97,7 +102,7 @@
 
       // «Что делает Лири» над терминалом
       'html[data-liry-pc][data-theme] #pc-activity{display:flex;flex-direction:column;gap:6px;padding:14px 16px 12px;border-bottom:1px solid var(--line)}',
-      'html[data-liry-pc][data-theme] #pc-activity .pc-a-h{font:700 15px var(--lc-font,inherit)}',
+      'html[data-liry-pc][data-theme] #pc-activity .pc-a-h{font:700 15px var(--lc-font,inherit);white-space:nowrap}',
       'html[data-liry-pc][data-theme] #pc-activity .pc-a-row{display:flex;align-items:center;gap:9px;font:500 12.5px var(--lc-font,inherit);color:var(--fg)}',
       'html[data-liry-pc][data-theme] #pc-activity .pc-a-row .pc-a-t{margin-left:auto;color:var(--mut);font-size:11px}',
       'html[data-liry-pc][data-theme] #pc-activity .pc-a-row span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
