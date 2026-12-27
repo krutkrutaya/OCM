@@ -1174,7 +1174,7 @@ function addFiles(files){
 function onFiles(){const files=[...fileIn.files];fileIn.value='';addFiles(files)}
 // Ctrl+V в поле ввода: картинка/файл из буфера становится вложением
 addEventListener('paste',e=>{
-  if(!comp.contains(document.activeElement))return;
+  if(!comp||!comp.contains(document.activeElement))return;
   const cd=e.clipboardData;if(!cd)return;
   const files=[];
   if(cd.files&&cd.files.length){for(const f of cd.files)files.push(f)}
@@ -1186,13 +1186,15 @@ addEventListener('paste',e=>{
     if(!plain)e.preventDefault();
   }
 });
-// drag&drop файлов/картинок прямо в область чата
-['dragenter','dragover'].forEach(ev=>comp.parentElement&&comp.parentElement.addEventListener(ev,e=>{
-  if(e.dataTransfer&&[...(e.dataTransfer.types||[])].includes('Files')){e.preventDefault();e.dataTransfer.dropEffect='copy'}
-}));
-comp.parentElement&&comp.parentElement.addEventListener('drop',e=>{
+// drag&drop файлов/картинок прямо в область чата (делегирование: на момент загрузки скрипта comp ещё не создан)
+document.addEventListener('dragover',e=>{
+  if(e.dataTransfer&&[...(e.dataTransfer.types||[])].includes('Files')&&e.target&&e.target.closest&&e.target.closest('#pane-chat')){e.preventDefault();e.dataTransfer.dropEffect='copy'}
+});
+document.addEventListener('drop',e=>{
   const files=[...(e.dataTransfer&&e.dataTransfer.files||[])];
-  if(files.length&&addFiles(files)){e.preventDefault();e.stopPropagation()}
+  if(!files.length)return;
+  const t=e.target;if(!t||!t.closest||!t.closest('#pane-chat'))return;
+  if(addFiles(files)){e.preventDefault();e.stopPropagation()}
 });
 function renderAtts(){
   const total=atts.length+pathAtts.length;
