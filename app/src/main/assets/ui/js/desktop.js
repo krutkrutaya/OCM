@@ -185,13 +185,17 @@
     // полный экран: main шлёт событие, прячем отступ от кнопок окна
     if(window.OCM&&window.OCM.on)window.OCM.on('pc-fullscreen',d=>root.classList.toggle('pc-fullscreen',!!(d&&d.on)));
 
-    // зимнее оформление (снег) включено по умолчанию — как в мобильной Liry Code
+    // зимнее оформление (снег) включено по умолчанию — как в мобильной Liry Code;
+    // один раз принудительно включаем, даже если прошлые сборки ПК сохранили winter=false
     setTimeout(()=>{
       try{
         const O=window.OCM;
-        if(O&&O.S&&O.S.opts&&O.S.opts.winter===undefined&&O.saveOpts){O.S.opts.winter=true;O.saveOpts()}
+        if(O&&O.S&&O.S.opts&&O.saveOpts&&!store.get('winterOn',false)){
+          O.S.opts.winter=true;O.saveOpts();store.set('winterOn',true);
+          if(O.winter&&O.winter.sync)O.winter.sync();
+        }
       }catch(e){}
-    },600);
+    },700);
 
     // ---- сессии: постоянная левая колонка (как в мокапе) ----
     function buildSidebar(){
