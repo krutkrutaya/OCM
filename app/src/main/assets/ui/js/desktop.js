@@ -54,7 +54,6 @@
     function O_tr(en,ru){try{return window.OCM&&window.OCM.tr?window.OCM.tr(en,ru):ru}catch(e){return ru}}
     // fast / persistent режимы (переключатели в поповере reasoning)
     try{
-      root.dataset.pcFast=store.get('pcFast',false)?'1':'0';
       root.dataset.pcPersist=store.get('pcPersist',false)?'1':'0';
     }catch(e){}
 
@@ -157,10 +156,10 @@
 
       // чат по центру, читаемая колонка; ничего не обрезается при открытых панелях.
       // композер и лента — почти на всю ширину чата (10–15 px от краёв колонки/панелей)
-      'html[data-liry-pc][data-theme] #msgs{max-width:none;margin:0;width:100%;padding-left:14px;padding-right:14px;overflow-x:hidden}',
+      'html[data-liry-pc][data-theme] #msgs{max-width:none;margin:0;width:100%;padding-left:8px;padding-right:8px;overflow-x:hidden}',
       'html[data-liry-pc][data-theme] #composer{max-width:none;margin:0;width:100%;padding:0 8px 16px !important}',
       'html[data-liry-pc][data-theme] #composer .cbox{width:100%}',
-      'html[data-liry-pc][data-theme] #msgs .empty.hub{padding:0 14px 6px !important}',
+      'html[data-liry-pc][data-theme] #msgs .empty.hub{padding:0 8px 6px !important}',
       'html[data-liry-pc][data-theme] .hub-title{font-size:clamp(22px,2.2vw,30px) !important;line-height:1.15;overflow-wrap:anywhere}',
       'html[data-liry-pc][data-theme] .hub-sub{font-size:clamp(14px,1.2vw,17px) !important}',
       'html[data-liry-pc][data-theme] .hub-grid{grid-template-columns:1fr 1fr !important;gap:10px}',
@@ -236,6 +235,7 @@
       'html[data-liry-pc][data-theme] #tree .tn:hover,html[data-liry-pc][data-theme] #tree .modern-tree .li:hover{background:var(--bg3);transform:translateX(1px)}',
       'html[data-liry-pc][data-theme] #pane-side .side-pane.show{animation:pcFade .2s ease both}',
       'html[data-liry-pc][data-theme] #side-tabs button{transition:color .16s,box-shadow .2s var(--pc-ease)}',
+      'html[data-liry-pc][data-theme] :is(#sp-context,#sp-mcp){padding:0 12px 14px !important}',
       // общие анимации: пружинистое нажатие и подъём при наведении для всех кнопок интерфейса
       'html[data-liry-pc][data-theme] button{transition:transform .2s var(--pc-spring),background-color .18s,color .18s,border-color .18s,opacity .18s}',
       'html[data-liry-pc][data-theme] :is(.btn,.ibtn,.attach-btn,.hud-pill,.hud-icon-btn,.pc-s-ren):hover{transform:translateY(-1.5px)}',
@@ -313,10 +313,10 @@
       'html[data-liry-pc][data-theme] #side-tabs button:hover{color:var(--fg)}',
       'html[data-liry-pc][data-theme] #agentlog .log-empty{padding:26px 18px;text-align:center}',
       // ресайз колонок: невидимые ручки-разделители с подсветкой
-      'html[data-liry-pc][data-theme] .pc-grip{position:absolute;top:0;bottom:0;width:14px;cursor:col-resize;z-index:25;touch-action:none}',
-      'html[data-liry-pc][data-theme] .pc-grip.rt{right:-7px}',
-      'html[data-liry-pc][data-theme] .pc-grip.lf{left:-7px}',
-      'html[data-liry-pc][data-theme] .pc-grip:before{content:"";position:absolute;top:0;bottom:0;left:6px;width:2px;border-radius:2px;background:transparent;transition:background .18s,box-shadow .18s}',
+      'html[data-liry-pc][data-theme] .pc-grip{position:absolute;top:0;bottom:0;width:12px;cursor:col-resize;z-index:25;touch-action:none}',
+      'html[data-liry-pc][data-theme] .pc-grip.rt{right:0}',
+      'html[data-liry-pc][data-theme] .pc-grip.lf{left:0}',
+      'html[data-liry-pc][data-theme] .pc-grip:before{content:"";position:absolute;top:0;bottom:0;left:5px;width:2px;border-radius:2px;background:transparent;transition:background .18s,box-shadow .18s}',
       'html[data-liry-pc][data-theme] .pc-grip:hover:before,html[data-liry-pc][data-theme] .pc-grip.drag:before{background:var(--fg);box-shadow:0 0 10px color-mix(in srgb,var(--fg) 45%,transparent)}',
       'html[data-liry-pc][data-theme] .pc-grip.drag{background:color-mix(in srgb,var(--fg) 6%,transparent)}',
       'html[data-liry-pc][data-theme] #pc-sessions,html[data-liry-pc][data-theme] #pane-files,html[data-liry-pc][data-theme] #pane-side{position:relative}',
@@ -330,8 +330,6 @@
       '@keyframes pcVoicePulse{0%,100%{box-shadow:0 0 0 0 color-mix(in srgb,var(--fg) 28%,transparent)}50%{box-shadow:0 0 0 12px transparent}}',
       'html[data-liry-pc][data-pc-voice="1"] .liry .liry-ring{animation:pcVoicePulse 1.2s ease-in-out infinite;transform:scale(1.05)}',
       // fast/persistent режимы: переливающийся фон композера
-      '@keyframes pcFastShimmer{0%{background-position:200% 0}100%{background-position:-200% 0}}',
-      'html[data-liry-pc][data-pc-fast="1"] #composer .cbox{background-image:linear-gradient(100deg,transparent 20%,color-mix(in srgb,var(--fg) 10%,transparent) 40%,color-mix(in srgb,var(--fg) 18%,transparent) 50%,color-mix(in srgb,var(--fg) 10%,transparent) 60%,transparent 80%) !important;background-size:200% 100% !important;animation:pcFastShimmer 1.5s linear infinite}',
       // быстрый режим влияет и на ползунок reasoning: подпись/полоса пульсируют
       'html[data-liry-pc][data-pc-fast="1"] .effort-pill.on{animation:pcTglPop .34s var(--pc-spring)}',
       'html[data-liry-pc][data-theme] #composer #send.ready{animation:pcSendPop .3s var(--pc-spring)}',
@@ -361,8 +359,12 @@
         brand.className='pc-brand';
         try{ if(O&&O.icon){ const ic=O.icon('logo'); if(ic)brand.append(ic); } }catch(e){}
         brand.append(document.createTextNode('Liry Code'));
+        const kbdBtn=document.createElement('button');
+        kbdBtn.type='button';kbdBtn.className='pc-kbd';kbdBtn.title=O.tr('Switch keyboard layout (Alt+Shift)','Сменить раскладку (Alt+Shift)');kbdBtn.textContent='РУ';
+        kbdBtn.addEventListener('click',e=>{e.stopPropagation();D.send('win:kbd',{});kbdBtn.textContent=kbdBtn.textContent==='РУ'?'EN':'РУ'});
         const winBox=document.createElement('div');
         winBox.className='pc-win';
+        winBox.append(kbdBtn);
         const wbtn=(cls,svg,label,fn)=>{
           const b=document.createElement('button');
           b.type='button';b.className='pc-winbtn '+cls;b.title=label;b.setAttribute('aria-label',label);

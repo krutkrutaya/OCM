@@ -6,12 +6,10 @@ const nickPrompt=()=>{const n=O.nick?O.nick():'';return n?'The user\'s name is '
 const sendAgent=()=>O.voiceChatActive&&S.agent==='build'&&!onDevice()&&S.agents.some(a=>a.name==='liry-voice')?'liry-voice':onDevice()&&S.agent==='build'&&S.agents.some(a=>a.name==='liry-local')?'liry-local':S.agent;
 const selfCheck=()=>!O.voiceChatActive&&O.store.get('selfCheck',true)&&S.agent==='build'?'Self-check is on: after finishing a task that changed files, test the result yourself, fix the bugs you find, then make one round of improvements within the scope of the request before answering.':'';
 // ---- fast / persistent режимы (переключатели в поповере reasoning) ----
-const FAST_SYS='FAST MODE: the user enabled fast mode. Think briefly and act quickly: skip long deliberation, give concise answers and code, use fewer tool calls and finish the task as fast as possible while keeping the result correct.';
 const PERSIST_SYS='PERSISTENT MODE: you are a long-running autonomous engineer. Never consider the work finished. After every change, inspect the project for remaining bugs, TODOs, missing tests, edge cases and improvements, fix them and continue. Do not stop after the first result and do not ask the user what to do next - keep improving the project autonomously and just briefly report what you did.';
 const PERSIST_CONTINUE='[persistent] Продолжай работу над проектом: проверь текущее состояние, найди следующую проблему или улучшение, сделай его и кратко отчитайся. Не задавай вопросов и не останавливайся.';
 function applyModes(){
-  const fast=!!O.store.get('pcFast',false),persist=!!O.store.get('pcPersist',false);
-  document.documentElement.dataset.pcFast=fast?'1':'0';
+const persist=!!O.store.get('pcPersist',false);
   document.documentElement.dataset.pcPersist=persist?'1':'0';
 }
 const msgEls=new Map(),partEls=new Map(),open=new Set(),timers=new Map();
@@ -149,7 +147,6 @@ O.chatInit=root=>{
       return h('label',{class:'effort-sw'},h('span',{class:'effort-sw-t'},title,desc?h('i',null,desc):null),h('span',{class:'sw'},chk,h('s')));
     };
     const swWrap=h('div',{class:'effort-switches'},
-      mkSw('pcFast',O.tr('Fast','Быстро'),O.tr('Think less, answer faster','Думает меньше, отвечает быстрее')),
       mkSw('pcPersist',O.tr('Persistent','Постоянный режим'),O.tr('Never stops, keeps improving the project','Не останавливается и постоянно улучшает проект')));
     const pop=h('div',{class:'effort-pop'},
       h('div',{class:'effort-head'},h('span',null,O.tr('Reasoning effort','Уровень рассуждений')),headVal),track,labels,swWrap);
@@ -1442,7 +1439,7 @@ async function onSend(opts){
     if(chatRoot)chatRoot.classList.remove('chat-launching','is-empty');
     const m=O.upsertMsg({id:mid,sessionID:sid,role:'user',time:{created:Date.now()},agent:S.agent,model:S.model});m.local=true;
     m.parts=parts.map((p,i)=>Object.assign({id:'prt_local'+i,sessionID:sid,messageID:mid},p));pending=null;bus.emit('msg',sid,m);hidePending();scrollEnd(true);
-    await api('POST','/session/'+sid+'/prompt_async',{messageID:mid,agent:sendAgent(),model:S.model,variant:(O.voiceChatActive?voiceVariant():S.variant)||undefined,system:onDevice()?(nickPrompt()||undefined):[nickPrompt(),selfCheck(),O.store.get('pcFast',false)?FAST_SYS:'',O.store.get('pcPersist',false)?PERSIST_SYS:'',O.chatSystem?O.chatSystem():'','You are Liry, the coding assistant in Liry Code for Android. Use the user’s language. When asked for app controls, offer a button such as <button data-action="settings">Настройки</button>. Allowed navigation: settings, appearance, models, local_models, voices, files, term. Only claim navigation after user interaction. For independent tasks you may delegate to available subagents via the Task tool.','You have internet access through webfetch: to search the web, open https://html.duckduckgo.com/html/?q=<query> or https://www.bing.com/search?q=<query>, then fetch the result pages you need. Never claim that you cannot search the internet.',O.store.get('localImage',false)?'For explicit image requests, run ~/.liry/models/sd/build/bin/sd-cli -m ~/.liry/models/sd.gguf -p PROMPT --steps 12 -o /root/picture.png with a properly quoted prompt. Show the resulting file as a Markdown image only after verifying it exists.':'',O.voiceChatActive?O.voiceSystem:''].join(' '),parts},{timeout:30000});
+    await api('POST','/session/'+sid+'/prompt_async',{messageID:mid,agent:sendAgent(),model:S.model,variant:(O.voiceChatActive?voiceVariant():S.variant)||undefined,system:onDevice()?(nickPrompt()||undefined):[nickPrompt(),selfCheck(),O.store.get('pcPersist',false)?PERSIST_SYS:'',O.chatSystem?O.chatSystem():'','You are Liry, the coding assistant in Liry Code for Android. Use the user’s language. When asked for app controls, offer a button such as <button data-action="settings">Настройки</button>. Allowed navigation: settings, appearance, models, local_models, voices, files, term. Only claim navigation after user interaction. For independent tasks you may delegate to available subagents via the Task tool.','You have internet access through webfetch: to search the web, open https://html.duckduckgo.com/html/?q=<query> or https://www.bing.com/search?q=<query>, then fetch the result pages you need. Never claim that you cannot search the internet.',O.store.get('localImage',false)?'For explicit image requests, run ~/.liry/models/sd/build/bin/sd-cli -m ~/.liry/models/sd.gguf -p PROMPT --steps 12 -o /root/picture.png with a properly quoted prompt. Show the resulting file as a Markdown image only after verifying it exists.':'',O.voiceChatActive?O.voiceSystem:''].join(' '),parts},{timeout:30000});
     return true;
   }catch(e){
     pending=null;hidePending();if(!S.sid)renderAll();

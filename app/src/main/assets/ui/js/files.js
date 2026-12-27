@@ -229,45 +229,45 @@ O.openFile=async n=>{const rel=typeof n==='string'?n:n.path,abs=typeof n==='stri
   const actions=h('span',{style:{display:'flex'}});
   const s=O.sheet(O.basename(abs),body,{full:true,actions});
   const paint=()=>{body.textContent='';actions.textContent='';
-    if(text==null){body.append(img?h('div',{style:{padding:'12px',overflow:'auto'}},h('img',{src:img,style:{maxWidth:'100%'}})):h('div',{class:'mut',style:{padding:'20px'}},'Бинарный файл — не отображается'));return}
+    if(text==null){body.append(img?h('div',{style:{padding:'12px',overflow:'auto'}},h('img',{src:img,style:{maxWidth:'100%'}})):h('div',{class:'mut',style:{padding:'20px'}},O.tr('Binary file — cannot be displayed','Бинарный файл — не отображается')));return}
     const isHtml=abs.endsWith('.html')||abs.endsWith('.htm');
     if(isHtml){
       actions.append(h('button',{class:'ibtn',title:O.tr('Web preview','Веб-предпросмотр'),onclick:()=>O.openPreview(abs)},O.icon('globe')));
     }
     actions.append(h('button',{class:'ibtn',onclick:()=>O.addMention(abs,false)||s.close()},O.icon('at')),h('button',{class:'ibtn',onclick:()=>O.native.copy(text)},O.icon('copy')),
       h('button',{class:'ibtn',onclick:()=>{editing=!editing;paint()}},O.icon(editing?'check':'edit')));
-    if(editing){const ta=h('textarea',{class:'editor',spellcheck:'false'});ta.value=text;body.append(ta,h('div',{class:'cmdline'},h('button',{class:'btn grow',onclick:()=>{editing=false;paint()}},'Отмена'),h('button',{class:'btn pri grow',onclick:()=>{const r=O.native.writeText(abs,ta.value);if(r.ok){text=ta.value;editing=false;O.toast('Сохранено',1200);paint();O.refreshFiles(false)}else O.toast(r.err||'Не удалось сохранить')}},'Сохранить')))}
+    if(editing){const ta=h('textarea',{class:'editor',spellcheck:'false'});ta.value=text;body.append(ta,h('div',{class:'cmdline'},h('button',{class:'btn grow',onclick:()=>{editing=false;paint()}},O.tr('Cancel','Отмена')),h('button',{class:'btn pri grow',onclick:()=>{const r=O.native.writeText(abs,ta.value);if(r.ok){text=ta.value;editing=false;O.toast('Сохранено',1200);paint();O.refreshFiles(false)}else O.toast(r.err||'Не удалось сохранить')}},'Сохранить')))}
     else body.append(O.codeView(text,abs))};
   try{const r=await api('GET','/file/content?path='+encodeURIComponent(rel));
     if(r.type==='text'||typeof r.content==='string'&&r.encoding!=='base64')text=r.content;else if(r.encoding==='base64'&&(r.mimeType||'').startsWith('image/'))img='data:'+r.mimeType+';base64,'+r.content}
-  catch(e){const r=O.native.readText(abs);if(r.ok)text=r.text;else body.textContent='Не удаётся открыть файл: '+(e.message||'')}
+  catch(e){const r=O.native.readText(abs);if(r.ok)text=r.text;else body.textContent=O.tr("Can't open the file: ",'Не удаётся открыть файл: ')+(e.message||'')}
   paint()};
 
 // ---- changes ----
 let chEl,chMode='session',chList;
 O.changesInit=root=>{
   chList=h('div',{style:{flex:1,overflow:'auto',padding:'6px 8px'}});
-  const seg=h('div',{class:'seg',style:{margin:'8px 10px'}},h('button',{class:'on',onclick:e=>{chMode='session';mark(e.target);O.refreshChanges()}},'Эта сессия'),h('button',{onclick:e=>{chMode='git';mark(e.target);O.refreshChanges()}},'Статус Git'));
+  const seg=h('div',{class:'seg',style:{margin:'8px 10px'}},h('button',{class:'on',onclick:e=>{chMode='session';mark(e.target);O.refreshChanges()}},O.tr('This session','Эта сессия')),h('button',{onclick:e=>{chMode='git';mark(e.target);O.refreshChanges()}},O.tr('Git status','Статус Git')));
   const mark=b=>{seg.querySelectorAll('button').forEach(x=>x.classList.toggle('on',x===b))};
   root.append(seg,chList);
   bus.on('diff',sid=>{if(sid===S.sid)O.refreshChanges(true)});bus.on('open',()=>O.refreshChanges(true));bus.on('files',O.debounce(()=>O.refreshChanges(false),800))};
 O.changesCount=()=>(S.diffs[S.sid]||[]).length;
 O.refreshChanges=async local=>{chList.textContent='';
   if(chMode==='session'){const d=S.diffs[S.sid]||[];
-    if(!d.length)chList.append(h('div',{class:'mut',style:{padding:'24px',textAlign:'center'}},'В этой сессии пока нет изменений'));
+    if(!d.length)chList.append(h('div',{class:'mut',style:{padding:'24px',textAlign:'center'}},O.tr('No changes in this session yet','В этой сессии пока нет изменений')));
     d.forEach(f=>chList.append(h('button',{class:'li',onclick:()=>showDiff(f)},O.fileIcon(O.basename(f.file)),h('div',{class:'t'},h('b',null,O.basename(f.file)),h('span',null,O.dirname(f.file)==='.'?'':O.dirname(f.file))),
       h('span',{class:'s ok'},'+'+(f.additions||0)),h('span',{class:'s err'},'-'+(f.deletions||0)))))}
   else{let st=[];try{st=await api('GET','/file/status')}catch{}
-    if(!st.length)chList.append(h('div',{class:'mut',style:{padding:'24px',textAlign:'center'}},'Рабочее дерево чистое'));
+    if(!st.length)chList.append(h('div',{class:'mut',style:{padding:'24px',textAlign:'center'}},O.tr('Working tree is clean','Рабочее дерево чистое')));
     st.forEach(f=>chList.append(h('button',{class:'li',onclick:()=>showGit(f)},O.fileIcon(O.basename(f.path)),h('div',{class:'t'},h('b',null,O.basename(f.path)),h('span',null,f.status+'  '+O.dirname(f.path))),
       h('span',{class:'s ok'},'+'+(f.added||0)),h('span',{class:'s err'},'-'+(f.removed||0)))))}
   O.updateBadges&&O.updateBadges()};
 function showDiff(f){const b=h('div');
   if(typeof f.before==='string'||typeof f.after==='string')b.append(O.diffEl(O.diffOps(f.before||'',f.after||''),3));
   else if(typeof f.diff==='string'||typeof f.patch==='string')b.append(O.unifiedEl(f.diff||f.patch));
-  else b.append(h('div',{class:'mut'},'Diff недоступен'));
+  else b.append(h('div',{class:'mut'},O.tr('Diff unavailable','Diff недоступен')));
   O.sheet(f.file,b,{full:true})}
-async function showGit(f){const b=h('div',null,h('div',{class:'mut'},'Загрузка...'));O.sheet(f.path,b,{full:true});
+async function showGit(f){const b=h('div',null,h('div',{class:'mut'},O.tr('Loading...','Загрузка...')));O.sheet(f.path,b,{full:true});
   try{const r=await api('GET','/file/content?path='+encodeURIComponent(f.path));b.textContent='';
     if(typeof r.diff==='string'&&r.diff)b.append(O.unifiedEl(r.diff));
     else if(r.patch&&r.patch.hunks)b.append(O.unifiedEl(r.patch.hunks.map(x=>'@@ -'+x.oldStart+','+x.oldLines+' +'+x.newStart+','+x.newLines+' @@\n'+x.lines.join('\n')).join('\n')));

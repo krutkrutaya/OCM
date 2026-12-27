@@ -1772,6 +1772,7 @@ fn handle_conn(app: Arc<App>, stream: std::net::TcpStream) -> std::io::Result<()
                 let v: Value = serde_json::from_str(&body).unwrap_or(json!({}));
                 let ch = v["channel"].as_str().unwrap_or("");
                 match ch {
+                    "win:kbd" => { switch_layout(); }
                     "win:maximize" | "win:minimize" | "win:close" | "win:drag" | "win:fullscreen" => win_ctl(&app, ch),
                     "win:resize" => { win_resize(&app, v["payload"]["dir"].as_str().unwrap_or("")); }
                     "tts:started" => {
@@ -1837,6 +1838,23 @@ fn win_ctl(app: &Arc<App>, ch: &str) {
             "win:fullscreen" => { let _ = w.set_fullscreen(!w.is_fullscreen().unwrap_or(false)); }
             _ => {}
         }
+    }
+}
+
+/// Переключение раскладки клавиатуры: WebView2 иногда глотает Alt+Shift —
+/// синтетическое нажатие через keybd_event срабатывает всегда.
+fn switch_layout() {
+    #[cfg(windows)]
+    unsafe {
+        #[link(name = "user32")]
+        extern "system" { fn keybd_event(bvk: u8, bscan: u8, dwflags: u32, dwextrainfo: u32); }
+        const KEYEVENTF_KEYUP: u32 = 2;
+        const VK_MENU: u8 = 0x14;
+        const VK_SHIFT: u8 = 0x10;
+        keybd_event(VK_MENU, 0, 0, 0);
+        keybd_event(VK_SHIFT, 0, 0, 0);
+        keybd_event(VK_SHIFT, 0, KEYEVENTF_KEYUP, 0);
+        keybd_event(VK_MENU, 0, KEYEVENTF_KEYUP, 0);
     }
 }
 
