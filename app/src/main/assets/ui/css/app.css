@@ -1,4 +1,4 @@
-:root {
+﻿:root {
   --bg: #0d0d0f;
   --bg2: #161619;
   --bg3: #1c1c20;
@@ -3098,9 +3098,9 @@ a:hover {
 .msg-tps-tip.on{opacity:1;transform:none}
 
 /* ---------- переключатели fast / persistent в поповере reasoning ---------- */
-.effort-switches{display:flex;gap:8px;margin-top:12px}
+.effort-switches{display:flex;flex-direction:column;gap:6px;margin-top:12px}
 .effort-sw{flex:1;display:flex;align-items:center;justify-content:space-between;gap:8px;padding:9px 10px;border-radius:14px;background:var(--bg2);border:1px solid var(--line);cursor:pointer;transition:background .18s,border-color .18s,transform .16s var(--lc-spring,ease)}
 .effort-sw:hover{transform:translateY(-1px);border-color:color-mix(in srgb,var(--fg) 32%,transparent)}
 .effort-sw-t{display:flex;flex-direction:column;gap:1px;font:600 12.5px var(--lc-font,inherit)}
-.effort-sw-t i{font:450 10.5px var(--lc-font,inherit);color:var(--mut);font-style:normal}
+.effort-sw-t i{font:450 10.5px var(--lc-font,inherit);color:var(--mut);font-style:normal;display:block;margin-top:1px}
 .effort-sw .sw{flex:none}
