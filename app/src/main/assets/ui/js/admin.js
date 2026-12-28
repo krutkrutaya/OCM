@@ -56,11 +56,12 @@ function editName(){
 }
 
 const voices=[['irina','Ирина','Piper · офлайн · 60 МБ'],['edge','Светлана','Edge · текст отправляется в Microsoft'],['system','Системный','Голос Android']];
+const voiceInfo=id=>{const v=voices.find(x=>x[0]===id);if(!v)return '';return id==='irina'?O.tr('Piper · offline · 60 MB','Piper · офлайн · 60 МБ'):id==='edge'?O.tr('Edge · text is sent to Microsoft','Edge · текст отправляется в Microsoft'):O.tr('System voice','Голос Android')};
 O.voiceName=()=>voices.find(v=>v[0]===O.store.get('voice','irina'))?.[1]||'Ирина';
 O.openVoiceSettings=()=>{
   const choices=h('div',{class:'group-card'});
   const hint=h('p',{class:'mut s'});
-  const draw=()=>choices.replaceChildren(...voices.map(([id,name,info])=>O.listRow('wave',name,info,
+  const draw=()=>choices.replaceChildren(...voices.map(([id,name])=>O.listRow('wave',name,voiceInfo(id),
     O.store.get('voice','irina')===id?O.icon('check','ok'):null,()=>{
       OC.ttsSelect(id);O.store.set('voice',id);hint.textContent='';draw();
     })));
@@ -68,12 +69,12 @@ O.openVoiceSettings=()=>{
   const test=()=>{
     const ready=JSON.parse(OC.ttsStatus()).ready;
     OC.ttsPrepare();
-    if(ready)OC.ttsSpeak('Привет! Я Лири. С чего начнём?',O.store.get('ttsSpeed',1));
-    else hint.textContent='Подготовка голоса…';
+    if(ready)OC.ttsSpeak(O.tr('Hi! I’m Liry. Shall we start?','Привет! Я Лири. С чего начнём?'),O.store.get('ttsSpeed',1));
+    else hint.textContent=O.tr('Preparing voice…','Подготовка голоса…');
   };
   const progress=d=>{
     if(!choices.isConnected)return;
-    hint.textContent=d.state==='downloading'?'Загрузка · '+d.pct+'%':d.state==='ready'?'Голос готов. Нажмите «Проверить».':d.message||'Подготовка голоса…';
+    hint.textContent=d.state==='downloading'?O.tr('Downloading · ','Загрузка · ')+d.pct+'%':d.state==='ready'?O.tr('Voice ready. Tap “Test”.','Голос готов. Нажмите «Проверить».'):d.message||O.tr('Preparing voice…','Подготовка голоса…');
   };
   const unsubscribe=O.on('tts_status',progress);
   const speed=O.store.get('ttsSpeed',1);

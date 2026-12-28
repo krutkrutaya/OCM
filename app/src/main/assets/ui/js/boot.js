@@ -16,35 +16,35 @@ const card=(...kids)=>h('div',{class:'glass-card'},...kids);
 function login(msg){
   const st=O.native.state();
   let em=null,gb=null,gbtn=null;
-  const goEmail=()=>{const v=em.value.trim();if(!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v)){O.toast('Введите корректный email');return}gb.disabled=true;OC.signInEmail(v)};
+  const goEmail=()=>{const v=em.value.trim();if(!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v)){O.toast(O.tr('Enter a valid email','Введите корректный email'));return}gb.disabled=true;OC.signInEmail(v)};
   const emailBox=h('div',{style:{width:'100%',display:'flex',gap:'6px'}},
-    em=h('input',{type:'email',placeholder:'ваша@почта.ru',autocapitalize:'off',autocorrect:'off',style:{flex:1},onkeydown:e=>{if(e.key==='Enter')goEmail()}}),
-    gb=h('button',{class:'btn pri',onclick:goEmail},'Создать'));
+    em=h('input',{type:'email',placeholder:O.tr('you@mail.com','ваша@почта.ru'),autocapitalize:'off',autocorrect:'off',style:{flex:1},onkeydown:e=>{if(e.key==='Enter')goEmail()}}),
+    gb=h('button',{class:'btn pri',onclick:goEmail},O.tr('Create','Создать')));
   if(st.user){
     // профиль уже есть на этом телефоне: продолжаем или создаём нового гостя
     screen(logo(),card(
-      h('b',{style:{fontSize:'20px',textAlign:'center',display:'block'}},'Профиль на этом телефоне'),
-      h('button',{class:'btn pri wide',style:{marginTop:'12px'},onclick:next},'Продолжить как '+(st.name||st.user)),
-      h('button',{class:'btn wide',style:{marginTop:'10px'},onclick:()=>OC.signInGuest(true)},O.icon('user'),'Новый профиль гостя'),
-      h('div',{class:'note',style:{margin:'10px 0'}},'Новому гостю создастся свой случайный ник, пароль и отдельный профиль.')));
+      h('b',{style:{fontSize:'20px',textAlign:'center',display:'block'}},O.tr('Profile on this device','Профиль на этом устройстве')),
+      h('button',{class:'btn pri wide',style:{marginTop:'12px'},onclick:next},O.tr('Continue as ','Продолжить как ')+(st.name||st.user)),
+      h('button',{class:'btn wide',style:{marginTop:'10px'},onclick:()=>OC.signInGuest(true)},O.icon('user'),O.tr('New guest profile','Новый профиль гостя')),
+      h('div',{class:'note',style:{margin:'10px 0'}},O.tr('A new guest gets a random nickname, password and a separate profile.','Новому гостю создастся свой случайный ник, пароль и отдельный профиль.'))));
     return}
   screen(logo(),card(
-    h('b',{style:{fontSize:'20px',textAlign:'center',display:'block'}},'Профиль на этом телефоне'),
-    h('p',{class:'mut',style:{textAlign:'center'}},msg||'Чаты, файлы и ключи хранятся только на этом телефоне. Гостю ник и пароль создаются автоматически.'),
-    gbtn=h('button',{class:'btn pri wide',style:{marginTop:'6px'},onclick:()=>{gbtn.disabled=true;OC.signInGuest(false)}},O.icon('user'),'Продолжить как гость'),
+    h('b',{style:{fontSize:'20px',textAlign:'center',display:'block'}},O.tr('Profile on this device','Профиль на этом устройстве')),
+    h('p',{class:'mut',style:{textAlign:'center'}},msg||O.tr('Chats, files and keys are stored only on this device. A guest gets a nickname and password automatically.','Чаты, файлы и ключи хранятся только на этом телефоне. Гостю ник и пароль создаются автоматически.')),
+    gbtn=h('button',{class:'btn pri wide',style:{marginTop:'6px'},onclick:()=>{gbtn.disabled=true;OC.signInGuest(false)}},O.icon('user'),O.tr('Continue as guest','Продолжить как гость')),
     h('details',{style:{width:'100%',marginTop:'10px'}},
-      h('summary',{class:'mut',style:{cursor:'pointer',padding:'6px 0'}},'Войти по почте (не Google)'),
-      h('p',{class:'mut s'},'Почта нужна только для имени профиля. Пароль не требуется, данные не покидают телефон.'),
+      h('summary',{class:'mut',style:{cursor:'pointer',padding:'6px 0'}},O.tr('Sign in by email (not Google)','Войти по почте (не Google)')),
+      h('p',{class:'mut s'},O.tr('Email is needed only for the profile name. No password required; data never leaves this device.','Почта нужна только для имени профиля. Пароль не требуется, данные не покидают телефон.')),
       emailBox),
-    st.googleConfigured?h('button',{class:'btn wide',style:{marginTop:'10px'},onclick:()=>OC.signIn()},O.icon('user'),'Войти через Google'):null,
-    h('span',{class:'mut s',style:{marginTop:'10px'}},'Бесплатные модели работают сразу. Свою квоту можно подключить позже: Настройки → Подписка Go.')))
+    st.googleConfigured?h('button',{class:'btn wide',style:{marginTop:'10px'},onclick:()=>OC.signIn()},O.icon('user'),O.tr('Sign in with Google','Войти через Google')):null,
+    h('span',{class:'mut s',style:{marginTop:'10px'}},O.tr('Free models work right away. You can add your own quota later: Settings → Go subscription.','Бесплатные модели работают сразу. Свою квоту можно подключить позже: Настройки → Подписка Go.'))))
 }
 function perms(){const render=()=>{const rows=O.permRows();const box=el&&el.querySelector('#pl');if(box){box.textContent='';box.append(...rows)}};permsRender=render;
   screen(h('img',{class:'boot-liry',src:window.OCM_LIRY_ASSETS.poster}),card(
-    h('b',{class:'welcome-h'},'Привет, я Лири'),
-    h('p',{class:'mut',style:{textAlign:'center',margin:'0 0 12px'}},'Чтобы работать с проектами и слышать вас, мне нужны разрешения.'),
+    h('b',{class:'welcome-h'},O.tr('Hi, I’m Liry','Привет, я Лири')),
+    h('p',{class:'mut',style:{textAlign:'center',margin:'0 0 12px'}},O.tr('To work on projects and hear you, I need permissions.','Чтобы работать с проектами и слышать вас, мне нужны разрешения.')),
     h('div',{id:'pl'},...O.permRows()),
-    h('button',{class:'btn pri wide',style:{marginTop:'14px'},onclick:()=>{O.store.set('permsSeen',true);permsRender=null;next()}},'Продолжить')))}
+    h('button',{class:'btn pri wide',style:{marginTop:'14px'},onclick:()=>{O.store.set('permsSeen',true);permsRender=null;next()}},O.tr('Continue','Продолжить'))))}
 // Экран выбора языка + параллельная распаковка Linux-окружения.
 function langInstall(){
   const cur=O.store.get('lang','ru');
@@ -86,7 +86,7 @@ O.on('install',d=>{if(!inst||!el)return;
   }
   else{inst.bar.style.width=d.pct+'%';if(inst.pct)inst.pct.textContent=Math.round(d.pct)+'%';inst.msg.textContent=O.tr('Unpacking…','Распаковка…')}});
 function start(){
-  const msg=h('p',{class:'mut'},'Запускаем агента'),err=h('p',{class:'err'}),extra=h('div');
+  const msg=h('p',{class:'mut'},O.tr('Starting the agent','Запускаем агента')),err=h('p',{class:'err'}),extra=h('div');
   const spin=h('span',{class:'spin'});
 
   screen(logo(),card(
@@ -96,12 +96,12 @@ function start(){
   waitT=setTimeout(()=>{
     if(el&&!entered){
       extra.append(
-        h('button',{class:'btn wide',style:{marginTop:'10px'},onclick:()=>{O.bootHide();entered=true;O.enter()}},O.icon('doc'),'Читать кэшированные чаты, пока идёт запуск'),
+        h('button',{class:'btn wide',style:{marginTop:'10px'},onclick:()=>{O.bootHide();entered=true;O.enter()}},O.icon('doc'),O.tr('Read cached chats while starting','Читать кэшированные чаты, пока идёт запуск')),
         h('button',{class:'btn wide',style:{marginTop:'8px'},onclick:()=>{
           if(spin)spin.remove();
-          msg.textContent='Сброс конфигурации...';
+          msg.textContent=O.tr('Resetting configuration...','Сброс конфигурации...');
           if(window.OC&&OC.resetConfig)OC.resetConfig();else if(window.OC&&OC.restartServer)OC.restartServer();
-        }},O.icon('refresh'),'Сбросить конфигурацию и перезапустить')
+        }},O.icon('refresh'),O.tr('Reset configuration and restart','Сбросить конфигурацию и перезапустить'))
       );
     }
   },12000);
@@ -127,7 +127,7 @@ function next(){const st=O.native.state(),p=st.perms||{};
   if(!O.store.get('nickAsked'))return nick(()=>readyWait?finish():next());
   start()}
 function finish(){readyWait=false;clearTimeout(waitT);O.bootHide();if(!entered){entered=true;O.enter()}else O.reconnect()}
-O.on('signin',d=>{if(!el)return;d.ok?next():login(d.error||'Не удалось войти')});
+O.on('signin',d=>{if(!el)return;d.ok?next():login(d.error||O.tr('Could not sign in','Не удалось войти'))});
 O.on('perms',()=>{if(permsRender)permsRender()});
 O.on('boot',d=>{
   if(!el)return;
@@ -136,11 +136,11 @@ O.on('boot',d=>{
   const sp=el.querySelector('.spin');
   if(sp)sp.remove();
   const m=el.querySelector('.mut');
-  if(m)m.textContent='Ошибка запуска сервера';
+  if(m)m.textContent=O.tr('Server failed to start','Ошибка запуска сервера');
   if(!el.querySelector('.retry')){
     el.firstChild.append(
-      h('button',{class:'btn retry pri wide',style:{marginTop:'10px'},onclick:start},O.icon('refresh'),'Повторить запуск'),
-      h('button',{class:'btn wide',style:{marginTop:'8px'},onclick:()=>{if(window.OC&&OC.resetConfig)OC.resetConfig();start()}},O.icon('trash'),'Сбросить конфигурацию и запустить')
+      h('button',{class:'btn retry pri wide',style:{marginTop:'10px'},onclick:start},O.icon('refresh'),O.tr('Retry launch','Повторить запуск')),
+      h('button',{class:'btn wide',style:{marginTop:'8px'},onclick:()=>{if(window.OC&&OC.resetConfig)OC.resetConfig();start()}},O.icon('trash'),O.tr('Reset configuration and launch','Сбросить конфигурацию и запустить'))
     );
   }
 });

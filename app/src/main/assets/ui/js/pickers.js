@@ -103,7 +103,7 @@ O.browseDir=(start,cb)=>{let path=start||'/root';
     actions:h('button',{class:'btn pri sm',onclick:()=>{s.close();cb(path)}},O.tr('Select','Выбрать'))});
   function load(){const r=O.native.ls(path);crumbs.textContent=path;list.textContent='';
     if(path!=='/')list.append(O.listRow('chevL','..',null,null,()=>{path=O.dirname(path);load()}));
-    if(r.err||r.ok===false){list.append(h('div',{class:'err',style:{padding:'12px'}},r.err||'Не удаётся прочитать папку'));return}
+    if(r.err||r.ok===false){list.append(h('div',{class:'err',style:{padding:'12px'}},r.err||O.tr('Could not read folder','Не удаётся прочитать папку')));return}
     (r.items||[]).filter(x=>x.dir).forEach(x=>list.append(O.listRow(O.fileIcon(x.name,true),x.name,null,null,()=>{path=(path==='/'?'':path)+'/'+x.name;load()})));
     list.append(h('button',{class:'btn wide',style:{marginTop:'10px'},onclick:async()=>{const n=await O.ask(O.tr('New folder','Новая папка'),O.tr('Name','Название'));if(!n)return;const rr=O.native.fs('mkdir',(path==='/'?'':path)+'/'+n);rr.ok?load():O.toast(rr.err||'Не удалось')}},O.icon('plus'),O.tr('New folder','Новая папка')))}
   load()};
@@ -362,7 +362,7 @@ O.openConnect=async()=>{
       conn.has(p.id)?{label:O.tr('Disconnect','Отключить'),icon:'trash',danger:true,fn:()=>disconnect(p)}:null])};
   const keyForm=p=>{const inp=h('input',{type:'password',placeholder:O.tr('Paste the API key','Вставьте API-ключ'),autocapitalize:'off',autocorrect:'off'});
     const sh=O.sheet(name(p),h('div',null,h('div',{class:'field'},h('label',null,O.tr('API key','API-ключ')),inp),
-      p.id==='opencode'?h('div',{class:'note',style:{margin:'8px 0'}},'Бесплатные модели Zen работают и без ключа.'):null,
+      p.id==='opencode'?h('div',{class:'note',style:{margin:'8px 0'}},O.tr('Free Zen models work without a key.','Бесплатные модели Zen работают и без ключа.')):null,
       h('button',{class:'btn pri wide',onclick:async()=>{
         const key=inp.value.trim();if(!key)return;
         try{

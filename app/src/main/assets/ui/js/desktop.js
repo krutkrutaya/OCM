@@ -796,6 +796,8 @@
         const chart=h('div',{class:'cx-chart'});
         const bars=[];
         outSeries.slice(-24).forEach((v,i)=>{const b=h('i',{style:{height:'0%',animationDelay:(i*22)+'ms'}});bars.push([b,v]);chart.append(b)});
+        // одна точка — не растягиваем бар на всю ширину графика
+        if(outSeries.length<=1){chart.style.justifyContent='center';bars.forEach(([b])=>{b.style.flex='0 0 18px'})}
         const rows=h('div',{class:'cx-rows'});
         Object.keys(cats).forEach((k,i)=>{
           const v=Math.round(cats[k]);if(v<=0)return;
@@ -1117,7 +1119,7 @@
       // node сам никуда не подключен: захват идёт, в колонки ничего не попадает
     }catch(e){
       if(stream){stream.getTracks().forEach(t=>{try{t.stop()}catch(e2){}});stream=null}
-      window.OCEvent&&OCEvent('voice_error',{message:'Нет доступа к микрофону'});
+      window.OCEvent&&OCEvent('voice_error',{message:O.tr('No microphone access','Нет доступа к микрофону')});
     }finally{
       syncBusy=false;
       // состояние могло измениться, пока ждали getUserMedia — досинхронизируем

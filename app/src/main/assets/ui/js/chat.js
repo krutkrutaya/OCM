@@ -203,7 +203,7 @@ O.chatInit=root=>{
   }
   bus.on('open',()=>{renderAll();if(pending)showPending()});
   // отправить готовый ответ из кнопки-предложения, не трогая набранный черновик
-  O.sendQuick=text=>{if(busy()||pending){O.toast('Подождите, Лири ещё отвечает');return false}const draft=ta.value;ta.value=text;onSend();ta.value=draft;onInput();return true};
+  O.sendQuick=text=>{if(busy()||pending){O.toast(O.tr('Please wait, Liry is still replying','Подождите, Лири ещё отвечает'));return false}const draft=ta.value;ta.value=text;onSend();ta.value=draft;onInput();return true};
   // persistent: как только агент закончил ход — через 15с сами шлём следующий импульс «продолжай»
   applyModes();
   let persistTimer=null,wasBusy=false;
@@ -419,7 +419,7 @@ function fillPart(el,p,m,fresh){
     if(m.info.role==='user'){el.className='part p-user';if(el._t!==p.text){el._t=p.text;O.renderUserText(el,p.text)}}
     else{el.className='part p-text';const lm=O.visibleMsgs(S.sid).slice(-1)[0];el._anim=busy()&&lm&&lm.info.id===m.info.id;if(fresh)render(el);else sched(p.id,()=>render(el))}break;
   case'reasoning':{el.className='part think';
-    if(!el._d){el._d=h('details',null,h('summary',null,'Размышления'),h('div',{class:'p-text'}));el.append(el._d)}
+    if(!el._d){el._d=h('details',null,h('summary',null,O.tr('Thinking','Размышления')),h('div',{class:'p-text'}));el.append(el._d)}
     const b=el._d.lastChild;if(fresh)renderR(el,b);else sched(p.id,()=>renderR(el,b));break}
   case'tool':{const st=p.state||{};if(st.status==='running'&&p.tool==='bash'&&!el._auto){el._auto=1;open.add(p.id)}else if(st.status!=='running'&&el._auto===1){el._auto=2;open.delete(p.id)}
     if(fresh)fillTool(el,p);else sched(p.id,()=>fillTool(el,el._p));break}
@@ -440,9 +440,9 @@ function fillPart(el,p,m,fresh){
     }
     break}
   case'agent':el.className='part fchips';el.textContent='';el.append(h('span',{class:'chip'},O.icon('bot'),h('span',null,'@'+p.name)));break;
-  case'patch':el.className='part';el.textContent='';el.append(h('span',{class:'chip'},O.icon('edit'),h('span',null,'Изменено файлов: '+((p.files||[]).length))));break;
-  case'retry':el.className='part warn s';el.textContent='Повтор: '+((p.error&&p.error.data&&p.error.data.message)||'запрос не удался');break;
-  case'compaction':el.className='part sep';el.textContent='Контекст сжат';break}}
+  case'patch':el.className='part';el.textContent='';el.append(h('span',{class:'chip'},O.icon('edit'),h('span',null,O.tr('Changed files: ','Изменено файлов: ')+((p.files||[]).length))));break;
+  case'retry':el.className='part warn s';el.textContent=O.tr('Retrying: ','Повтор: ')+((p.error&&p.error.data&&p.error.data.message)||O.tr('request failed','запрос не удался'));break;
+  case'compaction':el.className='part sep';el.textContent=O.tr('Context compacted','Контекст сжат');break}}
 function countDiffLines(txt){
   let a=0,d=0;
   String(txt||'').split('\n').forEach(l=>{
@@ -598,7 +598,7 @@ function sched(id,fn){if(timers.has(id))return;timers.set(id,setTimeout(()=>{tim
 function metaUpdate(el,m){
   const meta=el.lastChild;const i=m.info;meta.textContent='';
   const at=i.time&&(i.role==='user'?i.time.created:i.time.completed);
-  if(at&&i.role!=='user')el.firstChild.dataset.time=new Date(at).toLocaleTimeString('ru-RU',{hour:'2-digit',minute:'2-digit'});   // на своих сообщениях — только текст
+  if(at&&i.role!=='user')el.firstChild.dataset.time=new Date(at).toLocaleTimeString(O.store.get('lang','ru')==='en'?'en-US':'ru-RU',{hour:'2-digit',minute:'2-digit'});   // на своих сообщениях — только текст
   if(i.role==='assistant'&&!i.img){
     const t=[];if(i.modelID)t.push(i.modelID);
     if(i.time&&i.time.completed&&i.time.created)t.push(((i.time.completed-i.time.created)/1000).toFixed(1)+'s');
@@ -609,7 +609,7 @@ function metaUpdate(el,m){
     updateStatusLine(el,m);
 
     if(i.error&&i.error.name!=='MessageAbortedError'){const old=el.firstChild.querySelector('.errbox');if(old)old.remove();
-      let em=(i.error.data&&i.error.data.message)||i.error.name||'Ошибка';
+      let em=(i.error.data&&i.error.data.message)||i.error.name||O.tr('Error','Ошибка');
       if(/quota|usage.?limit|rate.?limit|limit\s+reached|insufficient|exceeded|credit|\b429\b/i.test(String(em))){
         em+='\n\n'+quotaHint();
         O.notifyLimit(O.tr('Limit Reached','Лимит исчерпан'),O.tr('Free quota limit reached.','Бесплатные лимиты закончились.'));
@@ -668,17 +668,18 @@ function statusInfo(turn){
   msgs.forEach(x=>{const d=getMsgDiff(x);if(d.found){diff.found=true;diff.added+=d.added;diff.deleted+=d.deleted}});
   const changed=diff.found&&(diff.added||diff.deleted),photos=tools.filter(isPhotoView).length;
   const a=classify(last);
-  let label=(a&&DONE_LABEL[a.activity])||'Готово',kind='ok',detail='';
+  let label=(a&&DONE_LABEL[a.activity])||O.tr('Done','Готово'),kind='ok',detail='';
   if(ts){const md=(ts.state&&ts.state.metadata)||{};const bad=(md.exit!=null&&md.exit!==0)||(ts.state&&ts.state.status==='error');label=bad?O.tr('Tests failed','Тесты не прошли'):O.tr('Tests passed','Тесты прошли');kind=bad?'err':'ok'}
   else if(last.state&&last.state.status==='error'){label=O.tr('Error','Ошибка');kind='err'}
   else if(changed)label=DONE_LABEL.code;
   else if(photos)label=O.tr('Viewed photos','Просмотрела фото');
+  const photosLabel=O.tr('Viewed photos','Просмотрела фото');
   if(changed){
     const f=tools.find(p=>/^(edit|multiedit|write|apply_patch|patch)$/.test(p.tool)&&toolPath(p));
     detail=f?O.basename(toolPath(f)):''}
-  else if(label==='Просмотрела фото')detail=photos>1?String(photos):'';
+  else if(label===photosLabel)detail=photos>1?String(photos):'';
   else detail=tools.length>1?(tools.length+' '+O.tr('actions','действий')):'';
-  if(photos&&label!=='Просмотрела фото')detail=(detail?detail+' · ':'')+'просмотрела фото';
+  if(photos&&label!==photosLabel)detail=(detail?detail+' · ':'')+O.tr('viewed photos','просмотрела фото');
   return{live:false,label,detail,kind,diff:changed?diff:null}}
 // Текст строки меняется только в «тёмной» точке мигания: фаза общая для всех строк.
 const BLINK=1500;
@@ -751,19 +752,19 @@ function msgActions(m,img,at){
 function exportSessionMd(){
   if(!S.sid)return;
   const list=O.visibleMsgs(S.sid);
-  if(!list.length)return O.toast('Сессия пуста');
-  let out='# Liry Code — '+(S.sessions.find(x=>x.id===S.sid)?.title||'Сессия')+'\n\n';
+  if(!list.length)return O.toast(O.tr('Empty session','Сессия пуста'));
+  let out='# Liry Code — '+(S.sessions.find(x=>x.id===S.sid)?.title||O.tr('Session','Сессия'))+'\n\n';
   list.forEach(m=>{
-    out+=(m.info.role==='user'?'### Пользователь':'### Ассистент')+'\n\n';
+    out+=(m.info.role==='user'?O.tr('### User','### Пользователь'):O.tr('### Assistant','### Ассистент'))+'\n\n';
     m.parts.forEach(p=>{
       if(p.type==='text'&&p.text)out+=p.text+'\n\n';
-      else if(p.type==='reasoning'&&(p.text||p.reasoning))out+='> *Размышления:*\n> '+String(p.text||p.reasoning).split('\n').join('\n> ')+'\n\n';
+      else if(p.type==='reasoning'&&(p.text||p.reasoning))out+=O.tr('> *Thinking:*','> *Размышления:*')+'\n> '+String(p.text||p.reasoning).split('\n').join('\n> ')+'\n\n';
       else if(p.type==='tool'&&p.state&&p.state.input)out+='```bash\n# Tool: '+(p.tool||'')+'\n'+JSON.stringify(p.state.input,null,2)+'\n```\n\n';
     });
   });
-  O.actions('Экспорт сессии в Markdown',[
-    {label:'Скопировать Markdown',icon:'copy',fn:()=>O.native.copy(out)},
-    {label:'Поделиться файлом/текстом',icon:'share',fn:()=>{if(O.native&&O.native.share)O.native.share(out);else O.native.copy(out)}}]);
+  O.actions(O.tr('Export session to Markdown','Экспорт сессии в Markdown'),[
+    {label:O.tr('Copy Markdown','Скопировать Markdown'),icon:'copy',fn:()=>O.native.copy(out)},
+    {label:O.tr('Share file/text','Поделиться файлом/текстом'),icon:'share',fn:()=>{if(O.native&&O.native.share)O.native.share(out);else O.native.copy(out)}}]);
 }
 async function revertTo(m){try{await api('POST','/session/'+S.sid+'/revert',{messageID:m.info.id});if(m.info.role==='user'){ta.value=msgText(m);onInput()}}catch(e){O.toast(e.message)}}
 async function forkAt(m){try{const s=await api('POST','/session/'+S.sid+'/fork',{messageID:m.info.id});await O.loadSessions();await O.openSession(s.id)}catch(e){O.toast(e.message)}}
@@ -771,23 +772,23 @@ async function forkAt(m){try{const s=await api('POST','/session/'+S.sid+'/fork',
 // ---- tools ----
 function toolMeta(p){const st=p.state||{},i=st.input||{},r=O.rel;
   switch(p.tool){
-  case'bash':return{ic:'terminal',t:i.description||'Команда',s:String(i.command||'').split('\n')[0]};
+  case'bash':return{ic:'terminal',t:i.description||O.tr('Command','Команда'),s:String(i.command||'').split('\n')[0]};
   case'read':{
     const out=st.output!=null?st.output:(st.metadata&&st.metadata.output);
     const lineCnt=out?String(out).split('\n').length:null;
-    return{ic:'file',t:'Чтение',s:r(i.filePath)+(lineCnt?(' ('+lineCnt+' строк)'):'')};
+    return{ic:'file',t:O.tr('Read','Чтение'),s:r(i.filePath)+(lineCnt?(' ('+lineCnt+O.tr(' lines',' строк')+')'):'')};
   }
-  case'edit':return{ic:'edit',t:'Правка',s:r(i.filePath)};
-  case'write':return{ic:'edit',t:'Запись',s:r(i.filePath)};
-  case'patch':case'apply_patch':return{ic:'edit',t:'Патч',s:''};
+  case'edit':return{ic:'edit',t:O.tr('Edit','Правка'),s:r(i.filePath)};
+  case'write':return{ic:'edit',t:O.tr('Write','Запись'),s:r(i.filePath)};
+  case'patch':case'apply_patch':return{ic:'edit',t:O.tr('Patch','Патч'),s:''};
   case'glob':return{ic:'search',t:'Glob',s:i.pattern};
   case'grep':return{ic:'search',t:'Grep',s:i.pattern};
-  case'list':return{ic:'folder',t:'Список',s:r(i.path||'.')};
-  case'webfetch':return{ic:'globe',t:'Загрузка',s:i.url};
-  case'websearch':case'codesearch':return{ic:'globe',t:'Поиск',s:i.query};
-  case'task':return{ic:'bot',t:i.description||'Субагент',s:i.subagent_type};
-  case'todowrite':case'todoread':return{ic:'list',t:'Задачи',s:(i.todos||[]).length?(i.todos.length+' шт.'):''};
-  case'skill':return{ic:'bulb',t:'Навык',s:i.name};
+  case'list':return{ic:'folder',t:O.tr('List','Список'),s:r(i.path||'.')};
+  case'webfetch':return{ic:'globe',t:O.tr('Fetch','Загрузка'),s:i.url};
+  case'websearch':case'codesearch':return{ic:'globe',t:O.tr('Search','Поиск'),s:i.query};
+  case'task':return{ic:'bot',t:i.description||O.tr('Subagent','Субагент'),s:i.subagent_type};
+  case'todowrite':case'todoread':return{ic:'list',t:O.tr('Tasks','Задачи'),s:(i.todos||[]).length?(i.todos.length+O.tr(' items',' шт.')):''};
+  case'skill':return{ic:'bulb',t:O.tr('Skill','Навык'),s:i.name};
   default:return{ic:'code',t:st.title||p.tool,s:''}}}
 function toolBody(p){const st=p.state||{},i=st.input||{},md=st.metadata||{};
   const out=O.stripAnsi(st.output!=null?st.output:(md.output||''));const b=h('div');
@@ -806,7 +807,7 @@ function toolBody(p){const st=p.state||{},i=st.input||{},md=st.metadata||{};
   case'read':b.append(pre(out.split('\n').slice(0,60).join('\n'),'code-pre'));break;
   case'todowrite':(i.todos||[]).forEach(t=>b.append(h('div',{class:'todo-i'+(t.status==='completed'?' done':'')},O.icon(t.status==='completed'?'check':'chevR'),t.content)));break;
   case'task':{const sid=md.sessionId||md.sessionID;if(i.prompt)b.append(h('div',{class:'mut s'},String(i.prompt).slice(0,500)));
-    if(sid)b.append(h('button',{class:'btn sm',style:{marginTop:'8px'},onclick:()=>openChild(sid)},'Открыть сессию субагента'));if(out)b.append(pre(out.slice(0,3000),'code-pre'));break}
+    if(sid)b.append(h('button',{class:'btn sm',style:{marginTop:'8px'},onclick:()=>openChild(sid)},O.tr('Open subagent session','Открыть сессию субагента')));if(out)b.append(pre(out.slice(0,3000),'code-pre'));break}
   default:if(Object.keys(i).length)b.append(pre(JSON.stringify(i,null,2).slice(0,3000),'code-pre'));if(out)b.append(pre(out.slice(0,6000),'code-pre'))}
   if(st.status==='error'&&st.error)b.append(h('div',{class:'errbox'},String(st.error)));return b}
 function extractToolMedia(p){
@@ -898,7 +899,7 @@ function renderDock(){dockEl.textContent='';
   for(const id of askCache.keys())if(!S.questions.some(q=>q.id===id))askCache.delete(id);
   curQuestions.forEach(q=>{if(!askCache.has(q.id))askCache.set(q.id,questionCard(q));dockEl.append(askCache.get(q.id))});
   const other=S.perms.filter(p=>p.sessionID!==S.sid)[0]||S.questions.filter(q=>q.sessionID!==S.sid)[0];
-  if(other)dockEl.append(h('button',{class:'hud-dock-card',style:{padding:'12px 16px',display:'flex',alignItems:'center',gap:'10px',textAlign:'left',cursor:'pointer'},onclick:()=>O.openSession(other.sessionID)},O.icon('alert','warn'),h('b',null,'Другая сессия ждёт вас')));
+  if(other)dockEl.append(h('button',{class:'hud-dock-card',style:{padding:'12px 16px',display:'flex',alignItems:'center',gap:'10px',textAlign:'left',cursor:'pointer'},onclick:()=>O.openSession(other.sessionID)},O.icon('alert','warn'),h('b',null,O.tr('Another session is waiting for you','Другая сессия ждёт вас'))));
   if(chatRoot){chatRoot.classList.toggle('dock-active',curPerms.length>0||curQuestions.length>0)}
   O.updateBadges&&O.updateBadges()}
 function permCard(p){const btns=[];
@@ -1005,7 +1006,7 @@ O.showQuotaAccountModal=msg=>{
   const s=O.sheet(O.tr('Limit reached','Лимит исчерпан'),content,{hud:true,onClose:()=>{quotaModalOpen=false}});
 };
 
-const quotaHint=()=>'Квота этой модели исчерпана. Выберите другую модель или подключите свой ключ: Настройки → Модели → Подключить провайдера';
+const quotaHint=()=>O.tr('This model’s quota is exhausted. Choose another model or connect your own key: Settings → Models → Connect provider','Квота этой модели исчерпана. Выберите другую модель или подключите свой ключ: Настройки → Модели → Подключить провайдера');
 let voiceOv=null;
 O.openVoiceModal=function(opts){
   opts=opts||{};
@@ -1251,39 +1252,39 @@ function autosize(){
   ta.style.height=Math.min(ta.scrollHeight,180)+'px';
 }
 const BUILTINS=[
- {n:'new',d:'Начать новую сессию',i:'plus',run:()=>O.newSession()},
- {n:'sessions',d:'Переключить сессию',i:'list',run:()=>O.openSessions()},
- {n:'models',d:'Выбрать модель',i:'cpu',run:()=>O.openModels()},
- {n:'agents',d:'Выбрать агента',i:'bot',run:()=>O.openAgents()},
- {n:'widgets',d:'Интерактивные виджеты HUD',i:'sliders',run:()=>O.openWidgetsModal()},
- {n:'preview',d:'Веб-предпросмотр проекта',i:'globe',run:arg=>O.openPreview(arg)},
- {n:'open',d:'Открыть приложение Android (например /open telegram)',i:'out',run:arg=>O.dispatchAction('open_app',arg)},
- {n:'connect',d:'Подключить провайдера (OpenCode Zen, OpenAI, ...)',i:'key',run:()=>O.openConnect()},
- {n:'init',d:'Создать или обновить AGENTS.md',i:'doc',run:()=>doInit()},
- {n:'undo',d:'Отменить последнее сообщение и его изменения файлов',i:'undo',run:()=>doUndo()},
- {n:'redo',d:'Вернуть отменённые изменения',i:'redo',run:()=>doRedo()},
- {n:'compact',d:'Сжать сессию, чтобы освободить контекст',i:'refresh',run:()=>doCompact()},
- {n:'share',d:'Поделиться сессией',i:'share',run:()=>doShare()},
- {n:'unshare',d:'Отключить шаринг',i:'share',run:()=>doUnshare()},
- {n:'export',d:'Экспорт диалога в Markdown',i:'down',run:()=>doExport()},
- {n:'themes',d:'Сменить тему',i:'palette',run:()=>O.openThemes()},
- {n:'thinking',d:'Показать или скрыть размышления',i:'bulb',run:()=>{S.opts.thinking=!S.opts.thinking;O.saveOpts();renderAll()}},
- {n:'details',d:'Раскрыть или закрепить детали инструментов',i:'code',run:()=>{S.opts.details=!S.opts.details;O.saveOpts();renderAll()}},
- {n:'connectors',d:'Коннекторы: GitHub, Magnific, Meshy и другие',i:'plug',run:()=>O.openConnectors&&O.openConnectors()},
- {n:'status',d:'Серверы MCP, LSP и плагины',i:'server',run:()=>O.openStatus()},
- {n:'files',d:'Файлы проекта',i:'folder',run:()=>O.setTab('files')},
- {n:'terminal',d:'Терминал',i:'terminal',run:()=>O.setTab('term')},
- {n:'settings',d:'Настройки приложения',i:'sliders',run:()=>O.openSettings()},
- {n:'help',d:'Что я умею',i:'info',run:()=>O.openHelp()},
- {n:'exit',d:'Свернуть приложение (сервер продолжает работать)',i:'out',run:()=>OC.minimize()}];
+ {n:'new',d:O.tr('Start a new session','Начать новую сессию'),i:'plus',run:()=>O.newSession()},
+ {n:'sessions',d:O.tr('Switch session','Переключить сессию'),i:'list',run:()=>O.openSessions()},
+ {n:'models',d:O.tr('Choose model','Выбрать модель'),i:'cpu',run:()=>O.openModels()},
+ {n:'agents',d:O.tr('Choose agent','Выбрать агента'),i:'bot',run:()=>O.openAgents()},
+ {n:'widgets',d:O.tr('Interactive HUD widgets','Интерактивные виджеты HUD'),i:'sliders',run:()=>O.openWidgetsModal()},
+ {n:'preview',d:O.tr('Project web preview','Веб-предпросмотр проекта'),i:'globe',run:arg=>O.openPreview(arg)},
+ {n:'open',d:O.tr('Open an app (e.g. /open telegram)','Открыть приложение Android (например /open telegram)'),i:'out',run:arg=>O.dispatchAction('open_app',arg)},
+ {n:'connect',d:O.tr('Connect a provider (OpenCode Zen, OpenAI, ...)','Подключить провайдера (OpenCode Zen, OpenAI, ...)'),i:'key',run:()=>O.openConnect()},
+ {n:'init',d:O.tr('Create or update AGENTS.md','Создать или обновить AGENTS.md'),i:'doc',run:()=>doInit()},
+ {n:'undo',d:O.tr('Undo the last message and its file changes','Отменить последнее сообщение и его изменения файлов'),i:'undo',run:()=>doUndo()},
+ {n:'redo',d:O.tr('Restore reverted changes','Вернуть отменённые изменения'),i:'redo',run:()=>doRedo()},
+ {n:'compact',d:O.tr('Compact the session to free context','Сжать сессию, чтобы освободить контекст'),i:'refresh',run:()=>doCompact()},
+ {n:'share',d:O.tr('Share this session','Поделиться сессией'),i:'share',run:()=>doShare()},
+ {n:'unshare',d:O.tr('Stop sharing','Отключить шаринг'),i:'share',run:()=>doUnshare()},
+ {n:'export',d:O.tr('Export conversation to Markdown','Экспорт диалога в Markdown'),i:'down',run:()=>doExport()},
+ {n:'themes',d:O.tr('Change theme','Сменить тему'),i:'palette',run:()=>O.openThemes()},
+ {n:'thinking',d:O.tr('Show or hide thinking','Показать или скрыть размышления'),i:'bulb',run:()=>{S.opts.thinking=!S.opts.thinking;O.saveOpts();renderAll()}},
+ {n:'details',d:O.tr('Expand or pin tool details','Раскрыть или закрепить детали инструментов'),i:'code',run:()=>{S.opts.details=!S.opts.details;O.saveOpts();renderAll()}},
+ {n:'connectors',d:O.tr('Connectors: GitHub, Magnific, Meshy and more','Коннекторы: GitHub, Magnific, Meshy и другие'),i:'plug',run:()=>O.openConnectors&&O.openConnectors()},
+ {n:'status',d:O.tr('MCP, LSP servers and plugins','Серверы MCP, LSP и плагины'),i:'server',run:()=>O.openStatus()},
+ {n:'files',d:O.tr('Project files','Файлы проекта'),i:'folder',run:()=>O.setTab('files')},
+ {n:'terminal',d:O.tr('Terminal','Терминал'),i:'terminal',run:()=>O.setTab('term')},
+ {n:'settings',d:O.tr('App settings','Настройки приложения'),i:'sliders',run:()=>O.openSettings()},
+ {n:'help',d:O.tr('What I can do','Что я умею'),i:'info',run:()=>O.openHelp()},
+ {n:'exit',d:O.tr('Minimize the app (server keeps running)','Свернуть приложение (сервер продолжает работать)'),i:'out',run:()=>OC.minimize()}];
 async function sess(){if(S.sid)return S.sid;const s=await O.newSession();return s.id}
 async function doInit(){if(!S.model)return O.openConnect();try{const sid=await sess();api('POST','/session/'+sid+'/init',{messageID:O.mid(),providerID:S.model.providerID,modelID:S.model.modelID},{timeout:3600000}).catch(e=>O.toast(e.message))}catch(e){O.toast(e.message)}}
-async function doUndo(){const l=O.visibleMsgs(S.sid||'').filter(m=>m.info.role==='user'&&!m.info.img);if(!l.length)return O.toast('Нечего отменять');revertTo(l[l.length-1])}
+async function doUndo(){const l=O.visibleMsgs(S.sid||'').filter(m=>m.info.role==='user'&&!m.info.img);if(!l.length)return O.toast(O.tr('Nothing to undo','Нечего отменять'));revertTo(l[l.length-1])}
 async function doRedo(){try{await api('POST','/session/'+S.sid+'/unrevert',{})}catch(e){O.toast(e.message)}}
-async function doCompact(){if(!S.sid||!S.model)return;try{await api('POST','/session/'+S.sid+'/summarize',{providerID:S.model.providerID,modelID:S.model.modelID},{timeout:600000});O.toast('Сессия сжата')}catch(e){O.toast(e.message)}}
+async function doCompact(){if(!S.sid||!S.model)return;try{await api('POST','/session/'+S.sid+'/summarize',{providerID:S.model.providerID,modelID:S.model.modelID},{timeout:600000});O.toast(O.tr('Session compacted','Сессия сжата'))}catch(e){O.toast(e.message)}}
 async function doShare(){try{const s=await api('POST','/session/'+S.sid+'/share',{});const u=s.share&&s.share.url;if(u){O.native.copy(u);O.native.share(u)}}catch(e){O.toast(e.message)}}
-async function doUnshare(){try{await api('DELETE','/session/'+S.sid+'/share');O.toast('Шаринг остановлен')}catch(e){O.toast(e.message)}}
-function doExport(){if(!S.sid)return;const md=O.visibleMsgs(S.sid).map(m=>'## '+(m.info.role==='user'?'Пользователь':'Ассистент')+'\n\n'+m.parts.filter(p=>p.type==='text'&&!p.synthetic).map(p=>p.text).join('\n\n')).join('\n\n');O.native.share(md)}
+async function doUnshare(){try{await api('DELETE','/session/'+S.sid+'/share');O.toast(O.tr('Sharing stopped','Шаринг остановлен'))}catch(e){O.toast(e.message)}}
+function doExport(){if(!S.sid)return;const md=O.visibleMsgs(S.sid).map(m=>'## '+(m.info.role==='user'?O.tr('User','Пользователь'):O.tr('Assistant','Ассистент'))+'\n\n'+m.parts.filter(p=>p.type==='text'&&!p.synthetic).map(p=>p.text).join('\n\n')).join('\n\n');O.native.share(md)}
 O.builtins=BUILTINS;
 function hidePop(){popEl.classList.add('hide');popEl.textContent=''}
 function showPop(items){popEl.textContent='';if(!items.length){hidePop();return}popEl.classList.remove('hide');
@@ -1292,12 +1293,12 @@ let atTimer;
 function onInput(){autosize();updateSend();const v=ta.value,pos=ta.selectionStart||0,before=v.slice(0,pos);
   const sm=/^\/(\S*)$/.exec(before);
   if(sm){const q=sm[1].toLowerCase();
-    const srv=(S.commands||[]).filter(c=>!BUILTINS.some(b=>b.n===c.name)).map(c=>({t:'/'+c.name,d:c.description||'Пользовательская команда',icon:O.icon('slash'),f:c.name,pick:()=>{ta.value='/'+c.name+' ';ta.focus();onInput()}}));
+    const srv=(S.commands||[]).filter(c=>!BUILTINS.some(b=>b.n===c.name)).map(c=>({t:'/'+c.name,d:c.description||O.tr('Custom command','Пользовательская команда'),icon:O.icon('slash'),f:c.name,pick:()=>{ta.value='/'+c.name+' ';ta.focus();onInput()}}));
     const bi=BUILTINS.map(b=>({t:'/'+b.n,d:b.d,icon:O.icon(b.i),f:b.n,pick:()=>{ta.value='';autosize();hidePop();updateSend();b.run()}}));
     showPop([...bi,...srv].filter(x=>x.f.startsWith(q)||(q.length>1&&x.f.includes(q))));return}
   const am=/(?:^|\s)@(\S*)$/.exec(before);
   if(am){const q=am[1];clearTimeout(atTimer);atTimer=setTimeout(async()=>{
-    const ags=O.subagents().filter(a=>a.name.startsWith(q)).map(a=>({t:'@'+a.name,d:a.description||'Субагент',icon:O.icon('bot'),pick:()=>insertMention('@'+a.name,{type:'agent',name:a.name},pos-q.length-1,pos)}));
+    const ags=O.subagents().filter(a=>a.name.startsWith(q)).map(a=>({t:'@'+a.name,d:a.description||O.tr('Subagent','Субагент'),icon:O.icon('bot'),pick:()=>insertMention('@'+a.name,{type:'agent',name:a.name},pos-q.length-1,pos)}));
     let files=[];try{files=await api('GET','/find/file?query='+encodeURIComponent(q)+'&limit=30')}catch{}
     const fi=(files||[]).map(f=>{const dir=f.endsWith('/');return{t:O.basename(f),d:f,icon:O.fileIcon(O.basename(f),dir),pick:()=>insertMention('@'+f,{type:'file',mime:dir?'application/x-directory':'text/plain',url:'file://'+S.dir+'/'+f.replace(/\/$/,''),filename:O.basename(f),source:{type:'file',path:S.dir+'/'+f.replace(/\/$/,''),text:{value:'@'+f,start:0,end:0}}},pos-q.length-1,pos)}});
     if(ta.value.slice(0,pos)===before)showPop([...ags,...fi])},160);return}
@@ -1312,10 +1313,10 @@ O.attachPath=(path,name,size)=>{if(!path)return;const abs=String(path).startsWit
   if(pathAtts.some(a=>a.path===abs))return;
   pathAtts.push({path:abs,name:name||O.basename(abs),size:size||null,seq:attSeq++});
   renderAtts();updateSend();ta.focus()};
-const fmtSize=n=>{if(!n&&n!==0)return'';if(n<1024)return n+' Б';if(n<1048576)return (n/1024).toFixed(n<10240?1:0)+' КБ';return (n/1048576).toFixed(1)+' МБ'};
+const fmtSize=n=>{if(!n&&n!==0)return'';if(n<1024)return n+' '+O.tr('B','Б');if(n<1048576)return (n/1024).toFixed(n<10?1:0)+' '+O.tr('KB','КБ');return (n/1048576).toFixed(1)+' '+O.tr('MB','МБ')};
 const shortDir=p=>{const d=O.dirname(p).replace(/^\/storage\/emulated\/0/,'/sdcard').replace(/^\/root(?=\/|$)/,'~');
   const parts=d.split('/').filter(Boolean);return d==='~'||d==='/'||(d.startsWith('~/')&&parts.length<=2)?d:'…/'+parts[parts.length-1]};
-const attMeta=(name,size,path)=>{const ext=(O.ext(name)||'файл').toUpperCase();
+const attMeta=(name,size,path)=>{const ext=(O.ext(name)||O.tr('file','файл')).toUpperCase();
   return [ext,fmtSize(size)||(path?shortDir(path):'')].filter(Boolean).join(' · ')};
 const attThumb=(name,src)=>{
   const t=h('span',{class:'att-thumb'},O.fileBadge?O.fileBadge(name,false):O.fileIcon(name));
@@ -1340,7 +1341,7 @@ function addFiles(files){
   const mi=S.model&&O.modelInfo(S.model.providerID,S.model.modelID);
   for(const f of list){
     const isImg=/^image\//.test(f.type||'');
-    if(!(f.type||'').startsWith('text/')&&!isImg&&mi&&mi.attachment===false){O.toast('Эта модель не принимает вложения');continue}
+    if(!(f.type||'').startsWith('text/')&&!isImg&&mi&&mi.attachment===false){O.toast(O.tr('This model does not accept attachments','Эта модель не принимает вложения'));continue}
     if(isImg&&mi&&mi.modalities&&mi.modalities.input&&!mi.modalities.input.includes('image')&&mi.attachment===false){O.toast(O.tr('This model does not accept images','Эта модель не принимает картинки'));continue}
     if(f.size>8e6){O.toast((f.name||O.tr('File','Файл'))+' '+O.tr('is too big (max 8 MB)','слишком большой (макс. 8 МБ)'));continue}
     const r=new FileReader();r.onload=()=>{const a={type:'file',mime:f.type||'application/octet-stream',filename:f.name||('image-'+Date.now()+'.png'),url:r.result};
@@ -1441,7 +1442,7 @@ async function onSend(opts){
     O.openModels();return false;
   }
   if(!voice&&text.startsWith('!')){const cmd=text.slice(1).trim();
-    if(/^opencode(\s+tui)?\s*$/i.test(cmd)){O.toast('Приложение уже является интерфейсом OpenCode. TUI — во вкладке «Терминал» → Shell, агент — во вкладке «Чат»',6000);clear();return}
+    if(/^opencode(\s+tui)?\s*$/i.test(cmd)){O.toast(O.tr('This app is already an OpenCode interface. TUI is in the Terminal tab → Shell, the agent is in the Chat tab','Приложение уже является интерфейсом OpenCode. TUI — во вкладке «Терминал» → Shell, агент — во вкладке «Чат»'),6000);clear();return}
     clear();try{const sid=await sess();api('POST','/session/'+sid+'/shell',{agent:S.agent,model:S.model,command:cmd},{timeout:3600000}).catch(e=>O.toast(e.message))}catch(e){O.toast(e.message)}return}
   if(O.imggen.isSelected()){
     if(voice){O.toast(O.tr('Image models do not work in voice chat','Картиночная модель не работает в голосовом чате'));return false}

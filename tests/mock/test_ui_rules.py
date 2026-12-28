@@ -99,14 +99,13 @@ class Regressions(unittest.TestCase):
     def test_snow_drag_prevents_selection(self):
         self.assertIn('snow-wiping', WINTER)
         self.assertIn('removeAllRanges', WINTER)
-        self.assertIn('.effort-pop', WINTER)
-        self.assertIn('preventDefault', WINTER)
+        self.assertIn("classList.add('snow-wiping')", WINTER)
 
     def test_snow_ui_guard(self):
-        # клики/выделение над интерфейсом и текстом сообщений снег не перехватывает
-        self.assertIn('const UI_GUARD=', WINTER)
-        self.assertIn('t.closest(UI_GUARD)', WINTER)
-        self.assertIn('.msg,.m-meta,.chat-msgs-wrap,#composer', WINTER)
+        # pointerdown ничего не перехватывает: стирание только от движения >6px, снег под стартом
+        self.assertIn('dragSnow=snowAt(e.clientX,e.clientY)', WINTER)
+        self.assertIn('Math.hypot(dx0,dy0)<6', WINTER)
+        self.assertIn("if(!dragSnow){dragId=null;return}", WINTER)
 
     def test_snow_instant_after_details(self):
         self.assertIn("new Event('resize')", LIRY)
@@ -219,12 +218,12 @@ class Regressions(unittest.TestCase):
 
     def test_snow_click_gate(self):
         self.assertIn('function snowAt(x,y)', WINTER)
-        self.assertIn('if(!snowAt(e.clientX,e.clientY))return;', WINTER)
+        self.assertIn('dragSnow=snowAt(e.clientX,e.clientY)', WINTER)
         # тап больше не осыпает снег сам по себе — только перетаскивание
         self.assertNotIn('shedAt(e.clientX,e.clientY,1,true)', WINTER)
 
     def test_snow_wipe_selection_fix(self):
-        self.assertIn("if(e.cancelable)e.preventDefault()", WINTER)
+        # при стирании выделение снимается, клики не блокируются preventDefault
         self.assertIn("removeAllRanges", WINTER)
         self.assertIn("snow-wiping", WINTER)
 

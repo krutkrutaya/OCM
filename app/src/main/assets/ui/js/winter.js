@@ -167,26 +167,25 @@ function snowAt(x,y){
   }
   return false;
 }
-// всё, с чем работает пользователь: кнопки, поля ввода, текст сообщений, списки —
-// над ними стирание не начинается, чтобы не съедать клики и выделение текста
-const UI_GUARD='button,input,textarea,a,select,label,[role=button],.msg,.m-meta,.chat-msgs-wrap,#composer,.cbox,.pc-sess,.pc-s-search,.pc-s-list,.pc-s-prof,.pc-s-tools,.pc-s-ren,.glass-tab,.pc-win,.top-menu-btn,.top-right-pill,.hud-dock-card,.hud-pill,.pc-tip,.pc-usage,.ne-dd,.ne-dd-list,#tree,.tree,.cx-row,.cx-card,#side-tabs,#pc-title,.hub-card,.glass-card,.news-card,.liry,.liry-slot,.vc-dock,.pc-dock,.sheet,.lc-sheet,.sh-root,.lc-drop-root,.mm,.effort-pop,.model-ctx,.plus-menu';
+// pointerdown ничего не перехватывает: клики и выделение работают всегда.
+// Стирание стартует только когда зажатую мышь ведут (движение > 6px) и под точкой
+// нажатия лежал снег — снег на композере/пилюлях тогда можно сдуть, не ломая ввод.
+let dragSnow=false,dragStartX=0,dragStartY=0;
 function tap(e){
   if(!cv)return;
-  const t=e.target;
-  if(t&&t.closest&&t.closest(UI_GUARD))return;
   if(e.pointerType==='mouse'&&e.button!==0)return;
-  if(!snowAt(e.clientX,e.clientY))return;   // снег есть только тут — иначе обычный клик по интерфейсу
-  if(e.cancelable)e.preventDefault();
-  try{const s=getSelection();if(s)s.removeAllRanges()}catch(_){}
-  document.body.classList.add('snow-wiping');
   dragId=e.pointerId;dragX=e.clientX;dragY=e.clientY;
+  dragStartX=e.clientX;dragStartY=e.clientY;
+  dragSnow=snowAt(e.clientX,e.clientY);
 }
 // зажали и ведём курсором/пальцем — снег плавно стирается по траектории
 function dragMove(e){
   if(dragId==null||e.pointerId!==dragId)return;
   if(!cv)return;
-  const t=e.target;
-  if(t&&t.closest&&t.closest(UI_GUARD)){document.body.classList.remove('snow-wiping');dragId=null;return}
+  const dx0=e.clientX-dragStartX,dy0=e.clientY-dragStartY;
+  if(Math.hypot(dx0,dy0)<6)return;                 // простое нажатие: клик/выделение не трогаем
+  if(!dragSnow){dragId=null;return}               // снега под стартом нет — это обычный drag (выделение)
+  document.body.classList.add('snow-wiping');
   try{const s=getSelection();if(s&&String(s).length)s.removeAllRanges()}catch(_){}
   const dx=e.clientX-dragX,dy=e.clientY-dragY,dist=Math.hypot(dx,dy);
   if(dist<1)return;

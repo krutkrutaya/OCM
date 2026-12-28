@@ -321,7 +321,7 @@ fn start_server(app: Arc<App>, uid: String) {
                 .env("OPENCODE_DISABLE_PRUNE", "1")
                 .env("DISABLE_TELEMETRY", "1")
                 .env("DO_NOT_TRACK", "1")
-                .stdout(log.as_ref().map(|f| f.try_clone().unwrap_or_else(|_| log.as_ref().unwrap().try_clone().unwrap())).map(Stdio::from).unwrap_or(Stdio::null()))
+                .stdout(match log.as_ref().and_then(|f| f.try_clone().ok()) { Some(f) => Stdio::from(f), None => Stdio::null() })
                 .stderr(Stdio::null())
                 .stdin(Stdio::null())
                 .spawn();
