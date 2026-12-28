@@ -102,6 +102,12 @@ class Regressions(unittest.TestCase):
         self.assertIn('.effort-pop', WINTER)
         self.assertIn('preventDefault', WINTER)
 
+    def test_snow_ui_guard(self):
+        # клики/выделение над интерфейсом и текстом сообщений снег не перехватывает
+        self.assertIn('const UI_GUARD=', WINTER)
+        self.assertIn('t.closest(UI_GUARD)', WINTER)
+        self.assertIn('.msg,.m-meta,.chat-msgs-wrap,#composer', WINTER)
+
     def test_snow_instant_after_details(self):
         self.assertIn("new Event('resize')", LIRY)
         self.assertEqual(LIRY.count("new Event('resize')"), 2)
