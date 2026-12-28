@@ -392,12 +392,9 @@
         const brand=document.createElement('div');
         brand.className='pc-brand';
         try{
-          // фирменная иконка Лири: скруглённый квадрат с ромбом, цвета под тему (fg/bg)
-          const _poster=window.OCM_LIRY_ASSETS&&window.OCM_LIRY_ASSETS.poster;
+          // фирменная иконка Лири: белый градиентный скруглённый квадрат с >_ (единая для обеих тем)
           const _sp=document.createElement('span');
-          _sp.innerHTML=_poster
-            ? '<img src="'+_poster+'" alt="" style="width:19px;height:19px;border-radius:5px;object-fit:cover;display:block"/>'
-            : '<svg viewBox="0 0 24 24" width="19" height="19" style="display:block"><rect x="2.5" y="2.5" width="19" height="19" rx="5.5" fill="var(--fg)"/><path d="M12 5.6 17.4 12 12 18.4 6.6 12z" fill="var(--bg)"/><path d="M12 9.3 14.3 12 12 14.7 9.7 12z" fill="var(--fg)"/></svg>';
+          _sp.innerHTML='<svg viewBox="0 0 24 24" width="20" height="20" style="display:block"><defs><linearGradient id="liryIconG" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#dcdcdc"/></linearGradient></defs><rect x="2" y="2" width="20" height="20" rx="5.5" fill="url(#liryIconG)"/><path d="M7 8.2 11.3 12 7 15.8" fill="none" stroke="#141414" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/><path d="M12.4 15.8h5" stroke="#8f8f8f" stroke-width="2.1" stroke-linecap="round"/></svg>';
           _sp.style.cssText='display:inline-flex;flex:none';
           brand.append(_sp);
         }catch(e){}
@@ -815,9 +812,29 @@
         const max=Math.max(1,...outSeries);
         const chart=h('div',{class:'cx-chart'});
         const bars=[];
-        outSeries.slice(-24).forEach((v,i)=>{const b=h('i',{style:{height:'0%',animationDelay:(i*22)+'ms'}});bars.push([b,v]);chart.append(b)});
-        // одна точка — не растягиваем бар на всю ширину графика
-        if(outSeries.length<=1){chart.style.justifyContent='center';bars.forEach(([b])=>{b.style.flex='0 0 18px'})}
+        outSeries.slice(-24).forEach((v,i)=>{const b=h('i',{'data-v':String(v),'data-i':String(i),style:{height:'0%',animationDelay:(i*22)+'ms'}});bars.push([b,v]);chart.append(b)});
+        // мало точек — узкие бары слева (как в opencode), много — на всю ширину
+        if(outSeries.length<=28){bars.forEach(([b])=>{b.style.flex='0 0 6px'})}
+        const chartTip=h('span',{class:'cx-chart-tip'});
+        chart.append(chartTip);
+        if(!chart._cxBarWired){chart._cxBarWired=1;
+          chart.addEventListener('mouseover',e=>{
+            const b=e.target&&e.target.closest?e.target.closest('i[data-v]'):null;
+            const tip=chart.querySelector('.cx-chart-tip');
+            if(!b||!tip)return;
+            chart.classList.add('ax');
+            chart.querySelectorAll('i.hot').forEach(x=>x.classList.remove('hot'));
+            b.classList.add('hot');
+            tip.textContent='#'+(Number(b.dataset.i)+1)+' · +'+fmtTok(Number(b.dataset.v));
+            tip.style.left=b.offsetLeft+'px';
+            tip.classList.add('on');
+          });
+          chart.addEventListener('mouseleave',()=>{
+            chart.classList.remove('ax');
+            chart.querySelectorAll('i.hot').forEach(x=>x.classList.remove('hot'));
+            const tip=chart.querySelector('.cx-chart-tip');if(tip)tip.classList.remove('on');
+          });
+        }
         const rows=h('div',{class:'cx-rows'});
         Object.keys(cats).forEach((k,i)=>{
           const v=Math.round(cats[k]);if(v<=0)return;
