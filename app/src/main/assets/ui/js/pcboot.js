@@ -60,7 +60,7 @@
   var subs={};
   window.LiryDesktop={
     on:function(ch,cb){ (subs[ch]=subs[ch]||[]).push(cb); return function(){}; },
-    send:function(ch,payload){ postSync('/_rpc/ld',JSON.stringify({channel:ch,payload:payload||{}})); }
+    send:function(ch,payload){ return postSync('/_rpc/ld',JSON.stringify({channel:ch,payload:payload||{}})); }
   };
   function dispatch(ch,payload){
     var list=subs[ch];
