@@ -245,9 +245,10 @@ class Regressions(unittest.TestCase):
         self.assertIn('animation:pcPersistFlow 3.4s ease-in-out infinite !important', DESKTOP)
 
     def test_layout_programmatic(self):
-        # раскладка: читаем системный кейбинд из реестра и эмулируем его нажатие
+        # раскладка: системный кейбинд из реестра + fallback на Win+Space (есть у всех)
         self.assertIn('layout_toggle_hotkey', RUST_SRC)
         self.assertIn('Keyboard Layout\\Toggle', RUST_SRC)
+        self.assertIn('VK_LWIN', RUST_SRC)
         self.assertIn('VK_OEM_3', RUST_SRC)
 
     def test_context_real_limits(self):

@@ -1905,6 +1905,8 @@ fn switch_layout(app: &Arc<App>) -> String {
         const VK_SHIFT: u8 = 0x10;
         const VK_CONTROL: u8 = 0x11;
         const VK_OEM_3: u8 = 0xC0; // клавиша ` / ~
+        const VK_LWIN: u8 = 0x5B;
+        const VK_SPACE: u8 = 0x20;
         let hwnd: isize = match app.win.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
             Some(w) => w.hwnd().map(|h| h.0 as isize).unwrap_or(0),
             None => 0,
@@ -1914,7 +1916,8 @@ fn switch_layout(app: &Arc<App>) -> String {
         let tid = GetWindowThreadProcessId(hwnd, &mut pid);
         let n = GetKeyboardLayoutList(0, std::ptr::null_mut());
         if n <= 1 { return "en".into(); } // одна раскладка — переключать не на что
-        // эмулируем системный кейбинд пользователя
+        let before = GetKeyboardLayout(tid);
+        // 1) эмулируем системный кейбинд пользователя из реестра
         match layout_toggle_hotkey() {
             2 => {
                 keybd_event(VK_CONTROL, 0, 0, 0);
@@ -1933,10 +1936,20 @@ fn switch_layout(app: &Arc<App>) -> String {
                 keybd_event(VK_MENU, 0, KEYEVENTF_KEYUP, 0);
             }
         }
-        // раскладка меняется системой асинхронно — коротко ждём и читаем реальный язык
         std::thread::sleep(std::time::Duration::from_millis(90));
-        let cur = GetKeyboardLayout(tid);
-        let langid = (cur & 0xFFFF) as u32;
+        let mut after = GetKeyboardLayout(tid);
+        // 2) кейбинд пользователя мог быть переназначен/убран — тогда Win+Space,
+        // он есть у всех на Win10/11 и не отключается: переключает всегда
+        if after == before {
+            keybd_event(VK_LWIN, 0, 0, 0);
+            keybd_event(VK_SPACE, 0, 0, 0);
+            keybd_event(VK_SPACE, 0, KEYEVENTF_KEYUP, 0);
+            keybd_event(VK_LWIN, 0, KEYEVENTF_KEYUP, 0);
+            std::thread::sleep(std::time::Duration::from_millis(120));
+            after = GetKeyboardLayout(tid);
+        }
+        // low word HKL — language id: 0x19 = русский
+        let langid = (after & 0xFFFF) as u32;
         if langid & 0xFF == 0x19 { "ru".into() } else { "en".into() }
     }
     #[cfg(not(windows))]
