@@ -1944,18 +1944,18 @@ fn switch_layout(app: &Arc<App>) -> String {
         let mut list = vec![0isize; n as usize];
         GetKeyboardLayoutList(n, list.as_mut_ptr());
         let before = GetKeyboardLayout(tid);
-        // следующая раскладка по кругу (для WM_INPUTLANGCHANGEREQUEST / Activate)
-        let idx = list.iter().position(|&h| h == before)
-            .map(|i| (i + 1) % list.len())
-            .unwrap_or_else(|| list.iter().position(|&h| h != before).unwrap_or(0));
-        let next = list[idx];
-        // фокусное окно WebView2 и его поток — ввод живёт там
+        // фокусное окно WebView2 и его поток — ввод живёт там, раскладка берётся из него
         let mut gi = GUITHREADINFO { cb_size: std::mem::size_of::<GUITHREADINFO>() as u32, flags: 0, hwnd_active: 0, hwnd_focus: 0, hwnd_capture: 0, hwnd_menu_owner: 0, hwnd_move_size: 0, hwnd_caret: 0, rc_caret: RECT { left: 0, top: 0, right: 0, bottom: 0 } };
         GetGUIThreadInfo(tid, &mut gi);
         let focus_hwnd = if gi.hwnd_focus != 0 { gi.hwnd_focus } else { hwnd };
         let mut fpid: u32 = 0;
         let focus_tid = GetWindowThreadProcessId(focus_hwnd, &mut fpid);
         let before_f = GetKeyboardLayout(focus_tid);
+        // следующая раскладка по кругу — от текущей в потоке ввода
+        let idx = list.iter().position(|&h| h == before_f)
+            .map(|i| (i + 1) % list.len())
+            .unwrap_or_else(|| list.iter().position(|&h| h != before_f).unwrap_or(0));
+        let next = list[idx];
         let changed = |a: isize, b: isize, af: isize, bf: isize| a != b || af != bf;
         let lang_of = |h: isize| if ((h & 0xFFFF) as u32) & 0xFF == 0x19 { "ru" } else { "en" };
         let toggle = layout_toggle_hotkey();
@@ -2008,11 +2008,12 @@ fn switch_layout(app: &Arc<App>) -> String {
             keybd_event(VK_SPACE, 0, 0, 0);
             keybd_event(VK_SPACE, 0, KEYEVENTF_KEYUP, 0);
             keybd_event(VK_LWIN, 0, KEYEVENTF_KEYUP, 0);
-            std::thread::sleep(std::time::Duration::from_millis(150));
+            std::thread::sleep(std::time::Duration::from_millis(250));
             after = GetKeyboardLayout(tid);
             after_f = GetKeyboardLayout(focus_tid);
         }
-        let fin = if after_f != before_f { after_f } else { after };
+        // авторитетна раскладка потока ввода; главный поток может всегда держать свою
+        let fin = after_f;
         kbd_log(app, &format!("toggle={} before={:#x} beforeF={:#x} next={:#x} stage={} after={:#x} afterF={:#x} lang={}", toggle, before, before_f, next, stage, after, after_f, lang_of(fin)));
         lang_of(fin).to_string()
     }
