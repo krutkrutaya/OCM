@@ -158,7 +158,10 @@
       // композер и лента — почти на всю ширину чата (10–15 px от краёв колонки/панелей)
       'html[data-liry-pc][data-theme] #msgs{max-width:none;margin:0;width:100%;padding-left:8px;padding-right:8px;overflow-x:hidden}',
       'html[data-liry-pc][data-theme] #composer{max-width:none;margin:0;width:100%;padding:0 8px 16px !important}',
-      'html[data-liry-pc][data-theme] #composer .cbox{width:100%}',
+      'html[data-liry-pc][data-theme] #composer .cbox{width:100%;max-width:none !important;margin:0 !important}',
+      // persistent: мягкое переливание фона, пока включён режим
+      'html[data-liry-pc][data-pc-persist="1"] #composer .cbox{background-image:linear-gradient(110deg,transparent 30%,color-mix(in srgb,var(--fg) 6%,transparent) 45%,color-mix(in srgb,var(--fg) 11%,transparent) 50%,color-mix(in srgb,var(--fg) 6%,transparent) 55%,transparent 70%);background-size:200% 100%;animation:pcPersistFlow 3.4s ease-in-out infinite}',
+      '@keyframes pcPersistFlow{0%{background-position:200% 0}100%{background-position:-200% 0}}',
       'html[data-liry-pc][data-theme] #msgs .empty.hub{padding:0 8px 6px !important}',
       'html[data-liry-pc][data-theme] .hub-title{font-size:clamp(22px,2.2vw,30px) !important;line-height:1.15;overflow-wrap:anywhere}',
       'html[data-liry-pc][data-theme] .hub-sub{font-size:clamp(14px,1.2vw,17px) !important}',
@@ -295,8 +298,9 @@
       'html[data-liry-pc][data-theme] .mm-it:hover{background:var(--bg3)}',
       'html[data-liry-pc][data-theme] .mm-it .ic{width:16px;height:16px}',
       'html[data-liry-pc][data-theme] .mm-sep{height:1px;background:var(--line);margin:4px 8px}',
-      'html[data-liry-pc][data-theme] .plus-menu{left:50% !important;transform:translateX(-50%) translateY(10px) scale(.96);transform-origin:bottom center;width:min(360px,calc(100vw - 24px)) !important;max-height:min(60vh,460px);border-radius:20px;box-shadow:0 18px 48px rgba(0,0,0,.32)}',
-      'html[data-liry-pc][data-theme] .plus-menu.on{transform:translateX(-50%) !important}',
+      // плюс-меню: слева, у левого края текстбокса
+      'html[data-liry-pc][data-theme] .plus-menu{left:8px !important;transform:translateY(10px) scale(.96);transform-origin:bottom left;width:min(340px,calc(100vw - 24px)) !important;max-height:min(60vh,460px);border-radius:20px;box-shadow:0 18px 48px rgba(0,0,0,.32)}',
+      'html[data-liry-pc][data-theme] .plus-menu.on{transform:translateY(0) scale(1) !important}',
       'html[data-liry-pc][data-theme] .plus-row{padding:8px 10px;border-radius:14px;transition:background .16s,transform .16s var(--pc-spring)}',
       'html[data-liry-pc][data-theme] .plus-row:hover{background:var(--bg3);transform:translateX(2px)}',
       // тосты — поверх любых поповеров (сообщение «Model limits saved» больше не прячется под меню)
@@ -540,6 +544,7 @@
       // title переносится в data-tip навсегда: нативный тултип больше никогда не появится
       const grabTitle=el=>{if(el._tipMoved)return;el._tipMoved=1;el.dataset.tip=el.getAttribute('title')||'';el.removeAttribute('title')};
       document.addEventListener('mouseover',e=>{
+        if(document.querySelector('.effort-pop,.model-ctx')){tip.classList.remove('on');tipCur=null;return}
         const el=e.target&&e.target.closest?e.target.closest('[title],[data-tip]'):null;
         if(!el||el.closest('.xterm')){tip.classList.remove('on');tipCur=null;return}
         if(tipCur===el&&tip.classList.contains('on'))return;
@@ -712,6 +717,7 @@
       const h=O.h;
       if(host._built)return true;host._built=1;
       O.renderContextTab=()=>{
+        try{
         const S=O.S;const msgs=O.visibleMsgs(S.sid)||[];
         const cats={Files:0,Images:0,Shell:0,Messages:0,Thinking:0,Tools:0};
         const outSeries=[];
@@ -732,17 +738,21 @@
         const last=[...msgs].reverse().find(x=>x.info&&x.info.role==='assistant');
         const lt=(last&&last.info.tokens)||{};
         const cr=(lt.cache&&lt.cache.read)||0,cw=(lt.cache&&lt.cache.write)||0;
-        const used=(lt.input||0)+(lt.output||0)+(lt.reasoning||0)+cr+cw;
+        let used=(lt.input||0)+(lt.output||0)+(lt.reasoning||0)+cr+cw;
         const u=O.contextUsage?O.contextUsage(S.sid):null;
-        const lim=(u&&u.lim)||0;
-        const pct=lim?Math.min(100,Math.round(used*100/lim)):((u&&u.pct)||0);
-        if(!used&&O.calcSessionTokens){const tk=O.calcSessionTokens(S.sid)||{};if(tk.total){used=tk.total;if(!lim&&tk.lim)lim=tk.lim;if(tk.pct!=null)pct=tk.pct}}
+        let lim=(u&&u.lim)||0;
+        let pct=lim?Math.min(100,Math.round(used*100/lim)):((u&&u.pct)||0);
         const hit=(cr+cw)>0?Math.round(cr*100/((lt.input||0)+cr+cw)):0;
         const total=Object.values(cats).reduce((a,b)=>a+b,0)||1;
         // без рефреша, если данные не изменились — иначе вкладка мигает
         const sig=pct+'|'+hit+'|'+fmtTok(used)+'|'+Object.values(cats).map(v=>Math.round(v)).join(',');
         if(host._lastSig===sig){const bf=host.querySelector('.cx-bar i');if(bf)bf.style.width=pct+'%';return}
         host._lastSig=sig;
+        // оценка, когда токенной статистики ещё нет — вкладка не должна быть пустой при живом чате
+        if(!used){const est=Math.round(total);if(est)used=est}
+        // оценка, когда токенной статистики ещё нет — вкладка не должна быть пустой при живом чате
+        if(!used){const est=Math.round(total);if(est){used=est;if(!lim)pct=0}}
+        if(window.__cxDbg)window.__cxDbg={msgs:msgs.length,used:used,pct:pct,lim:lim,cats:cats,sid:S.sid};
         host.textContent='';
         const head=h('div',{class:'cx-head'},
           h('div',{class:'cx-big'},h('b',null,pct+'%'),h('span',null,' · '+fmtTok(used)+' / '+(lim?fmtTok(lim):'—'))),
@@ -793,6 +803,7 @@
           barFill.style.width=pct+'%';
           bars.forEach(([b,v])=>{b.style.height=Math.max(8,Math.round(v*100/max))+'%'});
         });
+        }catch(e){try{window.LiryDesktop&&window.LiryDesktop.send('log',{kind:'cxerr',detail:(e&&e.stack||String(e)).slice(0,500)})}catch(_){}}
       };
       O.renderContextTab();
       const redraw=()=>{if(O.$('#sp-context')&&O.$('#sp-context').classList.contains('show'))try{O.renderContextTab()}catch(e){}};
