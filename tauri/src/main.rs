@@ -1863,9 +1863,33 @@ fn win_ctl(app: &Arc<App>, ch: &str) {
     }
 }
 
-/// Переключение раскладки программно: PostMessage(WM_INPUTLANGCHANGEREQUEST) на окно —
-/// система меняет раскладку для потока WebView2, независимо от того, какой кейбинд
-/// смены раскладки настроен у пользователя (Alt+Shift, Ctrl+Shift, Win+Space — неважно).
+/// Переключение раскладки: читаем системный кейбинд смены раскладки пользователя
+/// (HKCU\Keyboard Layout\Toggle: 1=Alt+Shift, 2=Ctrl+Shift, 3=`) и эмулируем
+/// именно его нажатие — Windows переключает раскладку так же, как по клавишам,
+/// независимо от того, какой кейбинд настроен у пользователя.
+fn layout_toggle_hotkey() -> u32 {
+    #[cfg(windows)]
+    unsafe {
+        #[link(name = "advapi32")]
+        extern "system" {
+            fn RegGetValueA(hkey: isize, lpsubkey: *const u8, lpvalue: *const u8, dwflags: u32, pdwtype: *mut u32, pvdata: *mut u8, pcbdata: *mut u32) -> i32;
+        }
+        const HKEY_CURRENT_USER: isize = 0x80000001;
+        const RRF_RT_REG_DWORD: u32 = 0x0002;
+        let sub = b"Keyboard Layout\\Toggle\0";
+        let name = b"Toggle\0";
+        let mut val: u32 = 1;
+        let mut size: u32 = 4;
+        if RegGetValueA(HKEY_CURRENT_USER, sub.as_ptr(), name.as_ptr(), RRF_RT_REG_DWORD, std::ptr::null_mut(), &mut val as *mut u32 as *mut u8, &mut size) == 0 && (1..=3).contains(&val) {
+            val
+        } else {
+            1
+        }
+    }
+    #[cfg(not(windows))]
+    { 1 }
+}
+
 fn switch_layout(app: &Arc<App>) -> String {
     #[cfg(windows)]
     unsafe {
@@ -1874,13 +1898,13 @@ fn switch_layout(app: &Arc<App>) -> String {
             fn GetKeyboardLayoutList(nbuff: i32, lplist: *mut isize) -> i32;
             fn GetKeyboardLayout(idthread: u32) -> isize;
             fn GetWindowThreadProcessId(hwnd: isize, lpdwidprocess: *mut u32) -> u32;
-            fn GetCurrentThreadId() -> u32;
-            fn AttachThreadInput(idattach: u32, idattachto: u32, fattach: i32) -> i32;
-            fn ActivateKeyboardLayout(hkl: isize, flags: u32) -> isize;
-            fn PostMessageW(hwnd: isize, msg: u32, wparam: usize, lparam: isize) -> i32;
+            fn keybd_event(bvk: u8, bscan: u8, dwflags: u32, dwextrainfo: u32);
         }
-        const WM_INPUTLANGCHANGEREQUEST: u32 = 0x0050;
-        // hwnd окна Liry Code
+        const KEYEVENTF_KEYUP: u32 = 2;
+        const VK_MENU: u8 = 0x14;
+        const VK_SHIFT: u8 = 0x10;
+        const VK_CONTROL: u8 = 0x11;
+        const VK_OEM_3: u8 = 0xC0; // клавиша ` / ~
         let hwnd: isize = match app.win.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
             Some(w) => w.hwnd().map(|h| h.0 as isize).unwrap_or(0),
             None => 0,
@@ -1888,27 +1912,31 @@ fn switch_layout(app: &Arc<App>) -> String {
         if hwnd == 0 { return "en".into(); }
         let mut pid: u32 = 0;
         let tid = GetWindowThreadProcessId(hwnd, &mut pid);
-        let cur = GetKeyboardLayout(tid);
         let n = GetKeyboardLayoutList(0, std::ptr::null_mut());
-        if n <= 0 { return "en".into(); }
-        let mut list = vec![0isize; n as usize];
-        GetKeyboardLayoutList(n, list.as_mut_ptr());
-        // следующая раскладка по кругу; если текущей нет в списке — первая не-текущая
-        let idx = list.iter().position(|&h| h == cur)
-            .map(|i| (i + 1) % list.len())
-            .unwrap_or_else(|| list.iter().position(|&h| h != cur).unwrap_or(0));
-        let next = list[idx];
-        // раскладка per-thread: приклеиваем input-состояние потока сервера к потоку окна,
-        // активируем раскладку и отклеиваемся — активация распространяется на поток WebView2
-        const KLF_ACTIVATE: u32 = 0x0001;
-        let srv_tid = GetCurrentThreadId();
-        AttachThreadInput(srv_tid, tid, 1);
-        ActivateKeyboardLayout(next, KLF_ACTIVATE);
-        AttachThreadInput(srv_tid, tid, 0);
-        // дубль-сообщение системе на случай, если окно в foreground перехватит ввод
-        PostMessageW(hwnd, WM_INPUTLANGCHANGEREQUEST, 0, next);
-        // low word HKL — language id: 0x19 = русский
-        let langid = (next & 0xFFFF) as u32;
+        if n <= 1 { return "en".into(); } // одна раскладка — переключать не на что
+        // эмулируем системный кейбинд пользователя
+        match layout_toggle_hotkey() {
+            2 => {
+                keybd_event(VK_CONTROL, 0, 0, 0);
+                keybd_event(VK_SHIFT, 0, 0, 0);
+                keybd_event(VK_SHIFT, 0, KEYEVENTF_KEYUP, 0);
+                keybd_event(VK_CONTROL, 0, KEYEVENTF_KEYUP, 0);
+            }
+            3 => {
+                keybd_event(VK_OEM_3, 0, 0, 0);
+                keybd_event(VK_OEM_3, 0, KEYEVENTF_KEYUP, 0);
+            }
+            _ => {
+                keybd_event(VK_MENU, 0, 0, 0);
+                keybd_event(VK_SHIFT, 0, 0, 0);
+                keybd_event(VK_SHIFT, 0, KEYEVENTF_KEYUP, 0);
+                keybd_event(VK_MENU, 0, KEYEVENTF_KEYUP, 0);
+            }
+        }
+        // раскладка меняется системой асинхронно — коротко ждём и читаем реальный язык
+        std::thread::sleep(std::time::Duration::from_millis(90));
+        let cur = GetKeyboardLayout(tid);
+        let langid = (cur & 0xFFFF) as u32;
         if langid & 0xFF == 0x19 { "ru".into() } else { "en".into() }
     }
     #[cfg(not(windows))]

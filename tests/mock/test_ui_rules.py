@@ -245,10 +245,10 @@ class Regressions(unittest.TestCase):
         self.assertIn('animation:pcPersistFlow 3.4s ease-in-out infinite !important', DESKTOP)
 
     def test_layout_programmatic(self):
-        # раскладка: PostMessage(WM_INPUTLANGCHANGEREQUEST) на hwnd окна — независимо от кейбинда пользователя
-        self.assertIn('PostMessageW', RUST_SRC)
-        self.assertIn('WM_INPUTLANGCHANGEREQUEST', RUST_SRC)
-        self.assertIn('GetKeyboardLayoutList', RUST_SRC)
+        # раскладка: читаем системный кейбинд из реестра и эмулируем его нажатие
+        self.assertIn('layout_toggle_hotkey', RUST_SRC)
+        self.assertIn('Keyboard Layout\\Toggle', RUST_SRC)
+        self.assertIn('VK_OEM_3', RUST_SRC)
 
     def test_context_real_limits(self):
         self.assertIn('mi.limit.context', DESKTOP)

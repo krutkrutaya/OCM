@@ -56,7 +56,7 @@ APP_CSS_SELECTORS = [
 
 
 RUST_MARKERS = [
-    'fn switch_layout(app', 'PostMessageW', 'GetKeyboardLayoutList', '"win:kbd"', 'kill_stale_cores()',
+    'fn switch_layout(app', 'layout_toggle_hotkey', 'VK_OEM_3', '"win:kbd"', 'kill_stale_cores()',
     '"pickFile" =>', 'Choose agent (.md)', 'opencode/agent', '.maximized(true)',
     'fn copy_dir_all', 'state.join("data")', 'XDG_CONFIG_HOME", state.join("config")',
     '"startVoiceInput"', 'fn asr_start', 'SherpaOnnxCreateOnlineRecognizer',
