@@ -1795,6 +1795,10 @@ fn handle_conn(app: Arc<App>, stream: std::net::TcpStream) -> std::io::Result<()
                         let lang = switch_layout(&app);
                         reply = format!(r#"{{"lang":"{}"}}"#, lang).into_bytes();
                     }
+                    "win:lang" => {
+                        let lang = current_layout_lang(&app);
+                        reply = format!(r#"{{"lang":"{}"}}"#, lang).into_bytes();
+                    }
                     "win:maximize" | "win:minimize" | "win:close" | "win:drag" | "win:fullscreen" => win_ctl(&app, ch),
                     "win:resize" => { win_resize(&app, v["payload"]["dir"].as_str().unwrap_or("")); }
                     "tts:started" => {
@@ -1899,6 +1903,45 @@ fn kbd_log(app: &Arc<App>, msg: &str) {
     }
 }
 
+/// Текущий язык раскладки потока ввода (для синхронизации кнопки РУ с реальностью:
+/// юзер может менять раскладку своим системным кейбиндом — кнопка должна это видеть).
+fn current_layout_lang(app: &Arc<App>) -> String {
+    #[cfg(windows)]
+    unsafe {
+        #[repr(C)]
+        struct RECT { left: i32, top: i32, right: i32, bottom: i32 }
+        #[repr(C)]
+        struct GUITHREADINFO {
+            cb_size: u32, flags: u32,
+            hwnd_active: isize, hwnd_focus: isize, hwnd_capture: isize,
+            hwnd_menu_owner: isize, hwnd_move_size: isize, hwnd_caret: isize,
+            rc_caret: RECT,
+        }
+        #[link(name = "user32")]
+        extern "system" {
+            fn GetKeyboardLayout(idthread: u32) -> isize;
+            fn GetWindowThreadProcessId(hwnd: isize, lpdwidprocess: *mut u32) -> u32;
+            fn GetGUIThreadInfo(idthread: u32, lpgui: *mut GUITHREADINFO) -> i32;
+        }
+        let hwnd: isize = match app.win.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
+            Some(w) => w.hwnd().map(|h| h.0 as isize).unwrap_or(0),
+            None => 0,
+        };
+        if hwnd == 0 { return "en".into(); }
+        let mut pid: u32 = 0;
+        let tid = GetWindowThreadProcessId(hwnd, &mut pid);
+        let mut gi = GUITHREADINFO { cb_size: std::mem::size_of::<GUITHREADINFO>() as u32, flags: 0, hwnd_active: 0, hwnd_focus: 0, hwnd_capture: 0, hwnd_menu_owner: 0, hwnd_move_size: 0, hwnd_caret: 0, rc_caret: RECT { left: 0, top: 0, right: 0, bottom: 0 } };
+        GetGUIThreadInfo(tid, &mut gi);
+        let fh = if gi.hwnd_focus != 0 { gi.hwnd_focus } else { hwnd };
+        let mut fpid: u32 = 0;
+        let ftid = GetWindowThreadProcessId(fh, &mut fpid);
+        let hkl = GetKeyboardLayout(ftid);
+        if ((hkl & 0xFFFF) as u32) & 0xFF == 0x19 { "ru".into() } else { "en".into() }
+    }
+    #[cfg(not(windows))]
+    { "en".to_string() }
+}
+
 fn switch_layout(app: &Arc<App>) -> String {
     #[cfg(windows)]
     unsafe {
@@ -1959,6 +2002,14 @@ fn switch_layout(app: &Arc<App>) -> String {
         let changed = |a: isize, b: isize, af: isize, bf: isize| a != b || af != bf;
         let lang_of = |h: isize| if ((h & 0xFFFF) as u32) & 0xFF == 0x19 { "ru" } else { "en" };
         let toggle = layout_toggle_hotkey();
+        // этап 0: если вызов пришёл от перехвата РЕАЛЬНОГО нажатия кейбинда (pcboot Ctrl+Shift),
+        // система уже могла переключить раскладку сама — тогда второй раз не дёргаем
+        std::thread::sleep(std::time::Duration::from_millis(120));
+        let pre_f = GetKeyboardLayout(focus_tid);
+        if pre_f != before_f {
+            kbd_log(app, &format!("toggle={} beforeF={:#x} stage=0(os) afterF={:#x} lang={}", toggle, before_f, pre_f, lang_of(pre_f)));
+            return lang_of(pre_f).to_string();
+        }
         // этап 1: системный кейбинд пользователя из реестра
         match toggle {
             2 => {

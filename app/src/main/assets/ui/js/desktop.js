@@ -252,7 +252,7 @@
       'html[data-liry-pc][data-theme] :is(.cx-rows,.cx-cards) :is(.cx-row,.cx-card){transition:opacity .18s ease,background .18s,border-color .18s,transform .18s var(--pc-spring)}',
       'html[data-liry-pc][data-theme] #sp-context.cx-hot .cx-chart{opacity:.32}',
       'html[data-liry-pc][data-theme] #sp-context.cx-hot :is(.cx-row,.cx-card):not(.hot) :is(b,em,svg),html[data-liry-pc][data-theme] #sp-context.cx-hot :is(.cx-row,.cx-card):not(.hot) span:not(.cx-dot),html[data-liry-pc][data-theme] #sp-context.cx-hot :is(.cx-row,.cx-card):not(.hot) .cx-mini{opacity:.3}',
-      'html[data-liry-pc][data-theme] #sp-context :is(.cx-row,.cx-card).hot{background:var(--bg3) !important;border-color:color-mix(in srgb,var(--fg) 40%,transparent);transform:translateY(-1px)}',
+      'html[data-liry-pc][data-theme] #sp-context :is(.cx-row,.cx-card).hot{background:var(--bg3) !important;border-color:color-mix(in srgb,var(--fg) 55%,transparent);transform:translateY(-1px);box-shadow:0 0 0 1px color-mix(in srgb,var(--fg) 45%,transparent),0 6px 18px rgba(0,0,0,.35)}',
       'html[data-liry-pc][data-theme] :is(#sp-context,#sp-mcp){padding:0 12px 14px !important}',
       // общие анимации: пружинистое нажатие и подъём при наведении для всех кнопок интерфейса
       'html[data-liry-pc][data-theme] button{transition:transform .2s var(--pc-spring),background-color .18s,color .18s,border-color .18s,opacity .18s}',
@@ -316,6 +316,10 @@
       'html[data-liry-pc][data-theme] .sh-root{align-items:center !important;justify-content:center !important;padding:24px !important}',
       'html[data-liry-pc][data-theme] .sh-root .sheet{position:relative !important;left:auto !important;right:auto !important;bottom:auto !important;top:auto !important;margin:auto !important;width:min(520px,calc(100vw - 48px)) !important;max-width:520px !important;max-height:min(86vh,880px) !important;border-radius:24px !important;transform:translateY(14px) scale(.97) !important;opacity:0;transition:transform .26s cubic-bezier(.2,.9,.25,1.05),opacity .2s ease}',
       'html[data-liry-pc][data-theme] .sh-root.on .sheet{transform:none !important;opacity:1}',
+      // плотное затемнение под диалогом: фон не должен просвечивать и отвлекать
+      'html[data-liry-pc][data-theme] .sh-back{background:rgba(3,5,9,.6) !important;backdrop-filter:blur(3px)}',
+      // широкие CTA на ПК — центрированная кнопка разумной ширины, а не плацкард на весь шит
+      'html[data-liry-pc][data-theme] .btn.wide{width:auto !important;min-width:190px;max-width:360px;margin-left:auto !important;margin-right:auto !important}',
       'html[data-liry-pc][data-theme] .sh-root .sheet.full,html[data-liry-pc][data-theme] .sh-root .sheet.page,html[data-liry-pc][data-theme] .sh-root .sheet.model-sheet{width:min(720px,calc(100vw - 48px)) !important;max-width:720px !important;height:auto !important;max-height:min(86vh,880px) !important}',
       'html[data-liry-pc][data-theme] .sheet .sh-b{overflow-y:auto}',
       'html[data-liry-pc][data-theme] .sh-drag-handle{display:none !important}',
@@ -384,11 +388,18 @@
         bar.id='pc-title';
         const brand=document.createElement('div');
         brand.className='pc-brand';
-        try{ if(O&&O.icon){ const ic=O.icon('logo'); if(ic)brand.append(ic); } }catch(e){}
+        try{
+          // своя иконка Лири (poster), не логотип opencode из icon-карты
+          const _poster=window.OCM_LIRY_ASSETS&&window.OCM_LIRY_ASSETS.poster;
+          if(_poster){const _im=document.createElement('img');_im.src=_poster;_im.alt='';_im.style.cssText='width:18px;height:18px;border-radius:50%;object-fit:cover;flex:none';brand.append(_im)}
+          else{const _sp=document.createElement('span');_sp.innerHTML='<svg viewBox="0 0 24 24" width="17" height="17"><path d="M12 2.5 21 12l-9 9.5L3 12z" fill="currentColor"/></svg>';_sp.style.cssText='display:inline-flex;flex:none';brand.append(_sp)}
+        }catch(e){}
         brand.append(document.createTextNode('Liry Code'));
         const kbdBtn=document.createElement('button');
         kbdBtn.type='button';kbdBtn.className='pc-kbd';kbdBtn.title=O.tr('Switch keyboard layout (Alt+Shift)','Сменить раскладку (Alt+Shift)');kbdBtn.textContent='РУ';
         kbdBtn.addEventListener('click',e=>{e.stopPropagation();try{const r=JSON.parse(D.send('win:kbd',{})||'{}');kbdBtn.textContent=r&&r.lang==='ru'?'РУ':'EN'}catch(_){kbdBtn.textContent=kbdBtn.textContent==='РУ'?'EN':'РУ'}});
+        // кнопка показывает РЕАЛЬНУЮ раскладку: юзер может менять её своим системным кейбиндом
+        setInterval(()=>{try{const r=JSON.parse(D.send('win:lang',{})||'{}');if(r&&r.lang){const t=r.lang==='ru'?'РУ':'EN';if(kbdBtn.textContent!==t)kbdBtn.textContent=t}}catch(_){}},800);
         const winBox=document.createElement('div');
         winBox.className='pc-win';
         winBox.append(kbdBtn);
@@ -811,7 +822,10 @@
           const clear=()=>{
             host.classList.remove('cx-hot');
             host.querySelectorAll('.hot').forEach(x=>x.classList.remove('hot'));
-            host.querySelectorAll('.cx-row,.cx-card').forEach(r=>{const b=r.querySelector('b');const v=r.dataset.v;if(b&&v!=null)b.textContent=fmtTok(Number(v))});
+            // карточки: b — имя категории (hover менял его на «токены / лимит»);
+            // строки: b — значение, его и восстанавливаем
+            host.querySelectorAll('.cx-card').forEach(r=>{const b=r.querySelector('b');const k=r.dataset.k;if(b&&k&&CAT_RU[k]!=null)b.textContent=O.tr(k,CAT_RU[k])});
+            host.querySelectorAll('.cx-row').forEach(r=>{const b=r.querySelector('b');const v=r.dataset.v;if(b&&v!=null)b.textContent=fmtTok(Number(v))});
           };
           host.addEventListener('mouseover',e=>{
             const r=e.target&&e.target.closest?e.target.closest('.cx-row,.cx-card'):null;
@@ -905,10 +919,11 @@
       const O=window.OCM;const l=O&&O.$('#top .liry');const p=O&&O.$('#top .top-right-pill');
       if(!l)return;
       if(!p||!l.offsetWidth||!p.offsetWidth){l.style.transform='';return}
+      // мерим от базовой позиции без сдвига — иначе прошлый сдвиг «съедает» замер и сфера дёргается туда-сюда
+      l.style.transform='';
       const lr=l.getBoundingClientRect(),pr=p.getBoundingClientRect();
       const over=(lr.right+10)-pr.left; // сколько не хватает до зазора 10px
       if(over>0)l.style.transform='translateX('+(-Math.ceil(over+6))+'px)';
-      else l.style.transform='';
     }
     window.liryAvoid=liryAvoid;
 

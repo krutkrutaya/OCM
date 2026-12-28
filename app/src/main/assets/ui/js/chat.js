@@ -118,7 +118,7 @@ O.chatInit=root=>{
   const hideTps=()=>{if(tpsEl){tpsEl.remove();tpsEl=null}tpsMsg=null};
   msgsEl.addEventListener('mousemove',e=>{
     const el=e.target&&e.target.closest?e.target.closest('.msg'):null;
-    if(!el||el!==tpsEl){hideTps();return}
+    if(!el){hideTps();return}
   });
   msgsEl.addEventListener('mouseover',e=>{
     const el=e.target&&e.target.closest?e.target.closest('.msg'):null;
@@ -128,12 +128,14 @@ O.chatInit=root=>{
     const id=el.dataset.id;const m=O.visibleMsgs(S.sid).find(x=>x.info&&x.info.id===id);
     if(!m||m.info.role!=='assistant'||!m.info.time||!m.info.time.completed||!m.info.time.created)return;
     const dur=(m.info.time.completed-m.info.time.created)/1000;
-    const tok=(m.info.tokens&&(m.info.tokens.output||0))||0;
+    const tk=m.info.tokens||{};
+    const tok=(tk.output||0);
+    const tokAll=(tk.input||0)+(tk.output||0)+(tk.reasoning||0);
     if(dur<0.2||tok<=0)return;
     tpsMsg={tps:tok/dur,dur,tok};
     const meta=el.lastChild;
     if(!meta||!meta.classList||!meta.classList.contains('m-meta'))return;
-    tpsEl=h('span',{class:'m-tps',dataset:{mid:id}},(tok/dur).toFixed(1)+' tok/s · '+dur.toFixed(1)+' '+O.tr('s','с')+' · '+O.fmtK(tok)+' '+O.tr('tok','ток.'));
+    tpsEl=h('span',{class:'m-tps',dataset:{mid:id}},O.fmtK(tokAll)+' '+O.tr('tok','ток.')+' · '+dur.toFixed(1)+' '+O.tr('s','с')+' · '+(tok/dur).toFixed(1)+' tok/s');
     const dots=meta.querySelector('button');
     if(dots)meta.insertBefore(tpsEl,dots);else meta.append(tpsEl);
     requestAnimationFrame(()=>{if(tpsEl)tpsEl.classList.add('on')});
