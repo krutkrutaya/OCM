@@ -61,7 +61,14 @@ O.chatInit=root=>{
     }});
   fileIn=h('input',{type:'file',multiple:true,class:'hide',accept:'image/*,application/pdf,text/*',onchange:onFiles});
   let plusMenu=null;
-  const closePlus=()=>{if(plusMenu){plusMenu.remove();plusMenu=null;document.removeEventListener('pointerdown',plusOutside,true)}};
+  const closePlus=()=>{
+    if(!plusMenu)return;
+    const m=plusMenu;plusMenu=null;
+    document.removeEventListener('pointerdown',plusOutside,true);
+    // анимация исчезания: плавно растворяемся и только потом убираем из DOM
+    if(m.isConnected){m.classList.add('closing');setTimeout(()=>m.remove(),190)}
+    else m.remove();
+  };
   const plusOutside=e=>{if(plusMenu&&!plusMenu.contains(e.target)&&!plusBtn.contains(e.target))closePlus()};
   const pickFiles=(accept,capture)=>{fileIn.accept=accept;if(capture)fileIn.setAttribute('capture','environment');else fileIn.removeAttribute('capture');fileIn.click()};
   const plusBtn=h('button',{class:'attach-btn',title:O.tr('Attach a file','Прикрепить файл'),onclick:()=>{

@@ -3119,6 +3119,7 @@ a:hover {
 .cx-card em{font:500 11px var(--lc-font,inherit);color:var(--mut);font-style:normal}
 .cx-dot{width:8px;height:8px;border-radius:50%;display:inline-block}
 .cx-chart{display:flex;align-items:flex-end;gap:3px;height:64px;padding:8px;border-radius:14px;background:var(--bg2);border:1px solid var(--line)}
+.cx-chart-cap{display:flex;justify-content:space-between;padding:2px 2px 0;font:500 10px var(--lc-font,inherit);color:var(--mut)}
 .cx-chart i{flex:1;min-width:3px;background:var(--fg);border-radius:3px 3px 0 0;opacity:.85;transition:height .5s cubic-bezier(.2,.9,.25,1)}
 .cx-rows{display:flex;flex-direction:column;gap:4px}
 .cx-row{display:flex;align-items:center;gap:8px;padding:7px 10px;border-radius:12px;background:var(--bg2);animation:pcRise .3s ease backwards}

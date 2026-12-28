@@ -303,6 +303,9 @@
       // плюс-меню: слева, у левого края текстбокса
       'html[data-liry-pc][data-theme] .plus-menu{position:fixed !important;left:0;top:0;bottom:auto !important;transform:translateY(10px) scale(.96);transform-origin:bottom left;width:min(340px,calc(100vw - 24px)) !important;max-height:min(60vh,460px);border-radius:20px;box-shadow:0 18px 48px rgba(0,0,0,.32)}',
       'html[data-liry-pc][data-theme] .plus-menu.on{transform:translateY(0) scale(1) !important}',
+      // закрытие плюс-меню — плавное растворение (класс ставит closePlus в chat.js)
+      'html[data-liry-pc][data-theme] .plus-menu{transition:opacity .18s ease,transform .22s var(--pc-spring)}',
+      'html[data-liry-pc][data-theme] .plus-menu.closing{opacity:0 !important;transform:translateY(8px) scale(.97) !important;pointer-events:none}',
       'html[data-liry-pc][data-theme] .plus-row{padding:8px 10px;border-radius:14px;transition:background .16s,transform .16s var(--pc-spring)}',
       'html[data-liry-pc][data-theme] .plus-row:hover{background:var(--bg3);transform:translateX(2px)}',
       // тосты — поверх любых поповеров (сообщение «Model limits saved» больше не прячется под меню)
@@ -389,10 +392,14 @@
         const brand=document.createElement('div');
         brand.className='pc-brand';
         try{
-          // своя иконка Лири (poster), не логотип opencode из icon-карты
+          // фирменная иконка Лири: скруглённый квадрат с ромбом, цвета под тему (fg/bg)
           const _poster=window.OCM_LIRY_ASSETS&&window.OCM_LIRY_ASSETS.poster;
-          if(_poster){const _im=document.createElement('img');_im.src=_poster;_im.alt='';_im.style.cssText='width:18px;height:18px;border-radius:50%;object-fit:cover;flex:none';brand.append(_im)}
-          else{const _sp=document.createElement('span');_sp.innerHTML='<svg viewBox="0 0 24 24" width="17" height="17"><path d="M12 2.5 21 12l-9 9.5L3 12z" fill="currentColor"/></svg>';_sp.style.cssText='display:inline-flex;flex:none';brand.append(_sp)}
+          const _sp=document.createElement('span');
+          _sp.innerHTML=_poster
+            ? '<img src="'+_poster+'" alt="" style="width:19px;height:19px;border-radius:5px;object-fit:cover;display:block"/>'
+            : '<svg viewBox="0 0 24 24" width="19" height="19" style="display:block"><rect x="2.5" y="2.5" width="19" height="19" rx="5.5" fill="var(--fg)"/><path d="M12 5.6 17.4 12 12 18.4 6.6 12z" fill="var(--bg)"/><path d="M12 9.3 14.3 12 12 14.7 9.7 12z" fill="var(--fg)"/></svg>';
+          _sp.style.cssText='display:inline-flex;flex:none';
+          brand.append(_sp);
         }catch(e){}
         brand.append(document.createTextNode('Liry Code'));
         const kbdBtn=document.createElement('button');
@@ -818,16 +825,12 @@
           rows.append(h('div',{class:'cx-row','data-v':String(v),'data-lim':String(lim||0),'data-k':k,style:{animationDelay:(i*40)+'ms'}},O.icon(CAT_COL[k]==='#6fbf8b'?'terminal':'doc'),
             h('span',null,O.tr(k,CAT_RU[k])),h('i',{class:'cx-mini'},h('u',{style:{width:p+'%'}})),h('b',null,fmtTok(v)),h('em',null,p+'%')));
         });
-        // hover как в opencode: курсор на элементе — подсвечивается он и связанная с ним
-        // карточка/строка той же категории, всё остальное тускнеет; мимо элементов — вкладка чистая
+        // hover как в opencode: только фон-подсветка категории (карточка + её строка),
+        // остальное тускнеет, текст не меняется, точки-маркеры остаются яркими
         if(!host._cxWired){host._cxWired=1;
           const clear=()=>{
             host.classList.remove('cx-hot');
             host.querySelectorAll('.hot').forEach(x=>x.classList.remove('hot'));
-            // карточки: b — имя категории (hover менял его на «токены / лимит»);
-            // строки: b — значение, его и восстанавливаем
-            host.querySelectorAll('.cx-card').forEach(r=>{const b=r.querySelector('b');const k=r.dataset.k;if(b&&k&&CAT_RU[k]!=null)b.textContent=O.tr(k,CAT_RU[k])});
-            host.querySelectorAll('.cx-row').forEach(r=>{const b=r.querySelector('b');const v=r.dataset.v;if(b&&v!=null)b.textContent=fmtTok(Number(v))});
           };
           host.addEventListener('mouseover',e=>{
             const r=e.target&&e.target.closest?e.target.closest('.cx-row,.cx-card'):null;
@@ -835,17 +838,14 @@
             host.classList.add('cx-hot');
             host.querySelectorAll('.hot').forEach(x=>x.classList.remove('hot'));
             const k=r.dataset.k;
-            host.querySelectorAll('[data-k="'+k+'"]').forEach(x=>{
-              x.classList.add('hot');
-              const b=x.querySelector('b');const v=x.dataset.v,lm=x.dataset.lim;
-              if(b&&v!=null&&lm&&Number(lm)>0)b.textContent=fmtTok(Number(v))+' / '+fmtTok(Number(lm));
-            });
+            host.querySelectorAll('[data-k="'+k+'"]').forEach(x=>x.classList.add('hot'));
           });
           host.addEventListener('mouseleave',clear);
         }
         host.append(head,bar,
           h('div',{class:'cx-sec'},O.tr('Context used','Занято контекстом')),cards,
           h('div',{class:'cx-sec'},O.tr('Added over time','Добавлено со временем')),chart,
+          h('div',{class:'cx-chart-cap'},h('span',null,'#1 · '+fmtTok(outSeries[0]||0)),h('span',null,'#'+outSeries.length+' · '+fmtTok(used))),
           h('div',{class:'cx-sec'},O.tr('Session','Сессия')),rows);
         requestAnimationFrame(()=>{
           barFill.style.width=pct+'%';
@@ -917,15 +917,17 @@
     }
 
     // ---- сфера Лири уступает дорогу бейджу: при пересечении уезжает чуть левее, с анимацией ----
+    let liryShift=0;
     function liryAvoid(){
-      const O=window.OCM;const l=O&&O.$('#top .liry');const p=O&&O.$('#top .top-right-pill');
-      if(!l)return;
-      if(!p||!l.offsetWidth||!p.offsetWidth){l.style.transform='';return}
-      // мерим от базовой позиции без сдвига — иначе прошлый сдвиг «съедает» замер и сфера дёргается туда-сюда
-      l.style.transform='';
-      const lr=l.getBoundingClientRect(),pr=p.getBoundingClientRect();
-      const over=(lr.right+10)-pr.left; // сколько не хватает до зазора 10px
-      if(over>0)l.style.transform='translateX('+(-Math.ceil(over+6))+'px)';
+      const O=window.OCM;const l=O&&O.$('#top .liry');const ring=O&&O.$('#top .liry-ring');const p=O&&O.$('#top .top-right-pill');
+      if(!l||!ring||!p)return;
+      if(!ring.offsetWidth||!p.offsetWidth){liryShift=0;l.style.transform='';return}
+      // база = текущая позиция минус УЖЕ применённый наш сдвиг: без сбросов и без осцилляций
+      const rr=ring.getBoundingClientRect(),pr=p.getBoundingClientRect();
+      const baseRight=rr.right-liryShift;
+      const over=(baseRight+10)-pr.left; // сколько не хватает до зазора 10px
+      const next=over>0?-Math.ceil(over+6):0;
+      if(next!==liryShift){liryShift=next;l.style.transform=next?('translateX('+next+'px)'):''}
     }
     window.liryAvoid=liryAvoid;
 
@@ -1000,7 +1002,7 @@
       safe('context',buildContext);
       safe('mcp',buildMcp);
       safe('usage',buildUsage);
-      safe('avoid',()=>{setInterval(liryAvoid,700);addEventListener('resize',liryAvoid);setTimeout(liryAvoid,1200)});
+      safe('avoid',()=>{setInterval(liryAvoid,350);addEventListener('resize',liryAvoid);setTimeout(liryAvoid,900)});
       safe('grips',()=>{const a=O&&O.$('#pc-sessions');if(a)makeGrip(a,'right','sess',1);const b=O&&O.$('#pane-files');if(b)makeGrip(b,'right','files',1);const c=O&&O.$('#pane-side');if(c)makeGrip(c,'left','side',-1);});
       if(O&&O.setTab&&O.setTab.__pc&&O.$('#pc-sessions')&&O.$('#top .pc-tgl')&&O.$('#pc-activity')&&O.renderContextTab&&O.renderMcpTab)clearInterval(wrap);
     },250);

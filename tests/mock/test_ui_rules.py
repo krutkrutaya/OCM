@@ -291,6 +291,7 @@ class Regressions(unittest.TestCase):
     def test_liry_avoid_pill(self):
         self.assertIn('function liryAvoid', DESKTOP)
         self.assertIn('translateX(', DESKTOP)
+        # двигается сама сфера (накопленный сдвиг от базы), переход пружинный
         self.assertIn('.liry{transition:transform .32s var(--pc-spring)}', DESKTOP)
 
     def test_tools_fourth_resume(self):
