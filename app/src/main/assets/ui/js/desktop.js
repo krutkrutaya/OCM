@@ -745,7 +745,8 @@
         const lt=(last&&last.info.tokens)||{};
         const cr=(lt.cache&&lt.cache.read)||0,cw=(lt.cache&&lt.cache.write)||0;
         let used=(lt.input||0)+(lt.output||0)+(lt.reasoning||0)+cr+cw;
-        // лимит контекста — из конфига текущей модели (напр. 256k для glm-5-3-flash)
+        // лимит контекста — из конфига текущей модели (напр. 256k для glm-5-3-flash), fallback — usage ядра
+        const u=O.contextUsage?O.contextUsage(S.sid):null;
         const mi=S.model&&O.modelInfo(S.model.providerID,S.model.modelID);
         let lim=(mi&&mi.limit&&mi.limit.context)||(u&&u.lim)||0;
         let pct=lim?Math.min(100,Math.round(used*100/lim)):((u&&u.pct)||0);
@@ -759,8 +760,6 @@
         const sig=pct+'|'+hit+'|'+fmtTok(used)+'|'+Object.values(cats).map(v=>Math.round(v)).join(',');
         if(host._lastSig===sig){const bf=host.querySelector('.cx-bar i');if(bf)bf.style.width=pct+'%';return}
         host._lastSig=sig;
-        // оценка, когда токенной статистики ещё нет — вкладка не должна быть пустой при живом чате
-        if(!used){const est=Math.round(total);if(est)used=est}
         // оценка, когда токенной статистики ещё нет — вкладка не должна быть пустой при живом чате
         if(!used){const est=Math.round(total);if(est){used=est;if(!lim)pct=0}}
         if(window.__cxDbg)window.__cxDbg={msgs:msgs.length,used:used,pct:pct,lim:lim,cats:cats,sid:S.sid};
@@ -851,6 +850,8 @@
     function buildUsage(){
       const O=window.OCM;const pill=O&&O.$('#top .top-right-pill');if(!pill)return false;
       if(O.$('#top .pc-usage'))return true;
+      const h=O.h;
+      const fmtTok=n=>n>=1e6?(n/1e6).toFixed(1)+'M':n>=1000?Math.round(n/1000)+'k':String(Math.round(n||0));
       const el=h('span',{class:'pc-usage',title:O.tr('Session context · API spend','Контекст сессии · расход по API')},'◦ —');
       pill.insertBefore(el,pill.firstChild);
       const upd=()=>{
