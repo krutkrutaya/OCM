@@ -761,7 +761,7 @@
         if(host._lastSig===sig){const bf=host.querySelector('.cx-bar i');if(bf)bf.style.width=pct+'%';return}
         host._lastSig=sig;
         // оценка, когда токенной статистики ещё нет — вкладка не должна быть пустой при живом чате
-        if(!used){const est=Math.round(total);if(est){used=est;if(!lim)pct=0}}
+        if(!used){const est=Math.round(total);if(est){used=est;if(lim)pct=Math.min(100,Math.round(used*100/lim));else pct=0}}
         if(window.__cxDbg)window.__cxDbg={msgs:msgs.length,used:used,pct:pct,lim:lim,cats:cats,sid:S.sid};
         host.textContent='';
         const head=h('div',{class:'cx-head'},
@@ -848,12 +848,17 @@
 
     // ---- сводка у иконок шапки: контекст сессии + расходы по API ----
     function buildUsage(){
-      const O=window.OCM;const pill=O&&O.$('#top .top-right-pill');if(!pill)return false;
-      if(O.$('#top .pc-usage'))return true;
+      const O=window.OCM;if(!O||!O.$)return false;
+      // на ПК пилюля живёт в своей шапке окна, слева от «РУ»; fallback — мобильный pill
+      const bar=document.querySelector('#pc-title');
+      const winBox=bar&&bar.querySelector('.pc-win');
+      const anchor=winBox||O.$('#top .top-right-pill');
+      if(!anchor)return false;
+      if(O.$('.pc-usage'))return true;
       const h=O.h;
       const fmtTok=n=>n>=1e6?(n/1e6).toFixed(1)+'M':n>=1000?Math.round(n/1000)+'k':String(Math.round(n||0));
       const el=h('span',{class:'pc-usage',title:O.tr('Session context · API spend','Контекст сессии · расход по API')},'◦ —');
-      pill.insertBefore(el,pill.firstChild);
+      anchor.insertBefore(el,winBox?winBox.firstChild:null);
       const upd=()=>{
         try{
           const S=O.S;const msgs=O.visibleMsgs(S.sid)||[];
