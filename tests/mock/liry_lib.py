@@ -35,7 +35,7 @@ DESKTOP_SELECTORS = [
     '.pc-grip{', '.pc-grip.lf:before{left:0 !important', '.pc-grip.rt:before{left:auto !important;right:0 !important',
     '.pc-kbd{', '.status-line.pending-line{display:none',
     '.voice-dock{', '.pc-tgl.on{background:var(--fg)',
-    '.plus-menu{left:50%', '.plus-row{',
+    '.plus-menu{left:8px', '.plus-row{',
     '.lc-drop-root{display:flex', '.lc-sheet.lc-drop{position:relative',
     'pcPanelL', 'pcPanelR', 'pcTglPop', 'pcSendPop', 'pcBreathe',
     'makeGrip(', "'sess',1", "'files',1", "'side',-1",

@@ -162,7 +162,7 @@ class Regressions(unittest.TestCase):
 
     def test_context_no_flash(self):
         self.assertIn('host._lastSig===sig', DESKTOP)
-        self.assertIn('calcSessionTokens(S.sid)', DESKTOP)
+        self.assertIn('const est=Math.round(total)', DESKTOP)
 
     def test_tooltips_never_revert_to_native(self):
         self.assertNotIn('giveBack', DESKTOP)
