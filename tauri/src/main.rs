@@ -1890,9 +1890,27 @@ fn layout_toggle_hotkey() -> u32 {
     { 1 }
 }
 
+/// Журнал переключения раскладки — видно, какой этап сработал.
+fn kbd_log(app: &Arc<App>, msg: &str) {
+    use std::io::Write as _;
+    let line = format!("{} kbd: {}\n", chrono::Utc::now().format("%Y-%m-%dT%H:%M:%SZ"), msg);
+    if let Ok(mut fh) = fs::OpenOptions::new().create(true).append(true).open(app.data_dir.join("startup.log")) {
+        let _ = fh.write_all(line.as_bytes());
+    }
+}
+
 fn switch_layout(app: &Arc<App>) -> String {
     #[cfg(windows)]
     unsafe {
+        #[repr(C)]
+        struct RECT { left: i32, top: i32, right: i32, bottom: i32 }
+        #[repr(C)]
+        struct GUITHREADINFO {
+            cb_size: u32, flags: u32,
+            hwnd_active: isize, hwnd_focus: isize, hwnd_capture: isize,
+            hwnd_menu_owner: isize, hwnd_move_size: isize, hwnd_caret: isize,
+            rc_caret: RECT,
+        }
         #[link(name = "user32")]
         extern "system" {
             fn GetKeyboardLayoutList(nbuff: i32, lplist: *mut isize) -> i32;
@@ -1900,6 +1918,10 @@ fn switch_layout(app: &Arc<App>) -> String {
             fn GetWindowThreadProcessId(hwnd: isize, lpdwidprocess: *mut u32) -> u32;
             fn keybd_event(bvk: u8, bscan: u8, dwflags: u32, dwextrainfo: u32);
             fn PostMessageW(hwnd: isize, msg: u32, wparam: usize, lparam: isize) -> i32;
+            fn GetGUIThreadInfo(idthread: u32, lpgui: *mut GUITHREADINFO) -> i32;
+            fn GetCurrentThreadId() -> u32;
+            fn AttachThreadInput(idattach: u32, idattachto: u32, fattach: i32) -> i32;
+            fn ActivateKeyboardLayout(hkl: isize, flags: u32) -> isize;
         }
         const WM_INPUTLANGCHANGEREQUEST: u32 = 0x0050;
         const KEYEVENTF_KEYUP: u32 = 2;
@@ -1909,11 +1931,12 @@ fn switch_layout(app: &Arc<App>) -> String {
         const VK_OEM_3: u8 = 0xC0; // клавиша ` / ~
         const VK_LWIN: u8 = 0x5B;
         const VK_SPACE: u8 = 0x20;
+        const KLF_ACTIVATE: u32 = 0x0001;
         let hwnd: isize = match app.win.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
             Some(w) => w.hwnd().map(|h| h.0 as isize).unwrap_or(0),
             None => 0,
         };
-        if hwnd == 0 { return "en".into(); }
+        if hwnd == 0 { kbd_log(app, "no hwnd"); return "en".into(); }
         let mut pid: u32 = 0;
         let tid = GetWindowThreadProcessId(hwnd, &mut pid);
         let n = GetKeyboardLayoutList(0, std::ptr::null_mut());
@@ -1921,13 +1944,23 @@ fn switch_layout(app: &Arc<App>) -> String {
         let mut list = vec![0isize; n as usize];
         GetKeyboardLayoutList(n, list.as_mut_ptr());
         let before = GetKeyboardLayout(tid);
-        // следующая раскладка по кругу (для WM_INPUTLANGCHANGEREQUEST)
+        // следующая раскладка по кругу (для WM_INPUTLANGCHANGEREQUEST / Activate)
         let idx = list.iter().position(|&h| h == before)
             .map(|i| (i + 1) % list.len())
             .unwrap_or_else(|| list.iter().position(|&h| h != before).unwrap_or(0));
         let next = list[idx];
-        // 1) эмулируем системный кейбинд пользователя из реестра
-        match layout_toggle_hotkey() {
+        // фокусное окно WebView2 и его поток — ввод живёт там
+        let mut gi = GUITHREADINFO { cb_size: std::mem::size_of::<GUITHREADINFO>() as u32, flags: 0, hwnd_active: 0, hwnd_focus: 0, hwnd_capture: 0, hwnd_menu_owner: 0, hwnd_move_size: 0, hwnd_caret: 0, rc_caret: RECT { left: 0, top: 0, right: 0, bottom: 0 } };
+        GetGUIThreadInfo(tid, &mut gi);
+        let focus_hwnd = if gi.hwnd_focus != 0 { gi.hwnd_focus } else { hwnd };
+        let mut fpid: u32 = 0;
+        let focus_tid = GetWindowThreadProcessId(focus_hwnd, &mut fpid);
+        let before_f = GetKeyboardLayout(focus_tid);
+        let changed = |a: isize, b: isize, af: isize, bf: isize| a != b || af != bf;
+        let lang_of = |h: isize| if ((h & 0xFFFF) as u32) & 0xFF == 0x19 { "ru" } else { "en" };
+        let toggle = layout_toggle_hotkey();
+        // этап 1: системный кейбинд пользователя из реестра
+        match toggle {
             2 => {
                 keybd_event(VK_CONTROL, 0, 0, 0);
                 keybd_event(VK_SHIFT, 0, 0, 0);
@@ -1947,25 +1980,41 @@ fn switch_layout(app: &Arc<App>) -> String {
         }
         std::thread::sleep(std::time::Duration::from_millis(90));
         let mut after = GetKeyboardLayout(tid);
-        // 2) кейбинд мог быть переназначен/убран: просим систему сменить раскладку
-        // у фокусного окна WebView2 (это штатный путь, работает при активном окне)
-        if after == before {
-            PostMessageW(hwnd, WM_INPUTLANGCHANGEREQUEST, 0, next);
+        let mut after_f = GetKeyboardLayout(focus_tid);
+        let mut stage = 0;
+        if !changed(after, before, after_f, before_f) {
+            // этап 2: штатный запрос смены раскладки фокусному окну ввода
+            stage = 2;
+            PostMessageW(focus_hwnd, WM_INPUTLANGCHANGEREQUEST, 0, next);
             std::thread::sleep(std::time::Duration::from_millis(120));
             after = GetKeyboardLayout(tid);
+            after_f = GetKeyboardLayout(focus_tid);
         }
-        // 3) последний дубль — Win+Space, он есть у всех на Win10/11 и не отключается
-        if after == before {
+        if !changed(after, before, after_f, before_f) {
+            // этап 3: приклеить input-состояние к потоку фокусного окна и активировать
+            stage = 3;
+            let srv = GetCurrentThreadId();
+            AttachThreadInput(srv, focus_tid, 1);
+            ActivateKeyboardLayout(next, KLF_ACTIVATE);
+            AttachThreadInput(srv, focus_tid, 0);
+            std::thread::sleep(std::time::Duration::from_millis(120));
+            after = GetKeyboardLayout(tid);
+            after_f = GetKeyboardLayout(focus_tid);
+        }
+        if !changed(after, before, after_f, before_f) {
+            // этап 4: Win+Space — есть у всех на Win10/11
+            stage = 4;
             keybd_event(VK_LWIN, 0, 0, 0);
             keybd_event(VK_SPACE, 0, 0, 0);
             keybd_event(VK_SPACE, 0, KEYEVENTF_KEYUP, 0);
             keybd_event(VK_LWIN, 0, KEYEVENTF_KEYUP, 0);
-            std::thread::sleep(std::time::Duration::from_millis(120));
+            std::thread::sleep(std::time::Duration::from_millis(150));
             after = GetKeyboardLayout(tid);
+            after_f = GetKeyboardLayout(focus_tid);
         }
-        // low word HKL — language id: 0x19 = русский
-        let langid = (after & 0xFFFF) as u32;
-        if langid & 0xFF == 0x19 { "ru".into() } else { "en".into() }
+        let fin = if after_f != before_f { after_f } else { after };
+        kbd_log(app, &format!("toggle={} before={:#x} beforeF={:#x} next={:#x} stage={} after={:#x} afterF={:#x} lang={}", toggle, before, before_f, next, stage, after, after_f, lang_of(fin)));
+        lang_of(fin).to_string()
     }
     #[cfg(not(windows))]
     { "en".to_string() }
