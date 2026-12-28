@@ -1792,7 +1792,7 @@ fn handle_conn(app: Arc<App>, stream: std::net::TcpStream) -> std::io::Result<()
                 let mut reply: Vec<u8> = b"{}".to_vec();
                 match ch {
                     "win:kbd" => {
-                        let lang = switch_layout();
+                        let lang = switch_layout(&app);
                         reply = format!(r#"{{"lang":"{}"}}"#, lang).into_bytes();
                     }
                     "win:maximize" | "win:minimize" | "win:close" | "win:drag" | "win:fullscreen" => win_ctl(&app, ch),
@@ -1863,20 +1863,29 @@ fn win_ctl(app: &Arc<App>, ch: &str) {
     }
 }
 
-/// Переключение раскладки программно: ActivateKeyboardLayout активирует следующую
-/// раскладку из списка системы — работает независимо от того, какой кейбинд смены
-/// раскладки настроен у пользователя (Alt+Shift, Ctrl+Shift, Win+Space — неважно).
-fn switch_layout() -> String {
+/// Переключение раскладки программно: PostMessage(WM_INPUTLANGCHANGEREQUEST) на окно —
+/// система меняет раскладку для потока WebView2, независимо от того, какой кейбинд
+/// смены раскладки настроен у пользователя (Alt+Shift, Ctrl+Shift, Win+Space — неважно).
+fn switch_layout(app: &Arc<App>) -> String {
     #[cfg(windows)]
     unsafe {
         #[link(name = "user32")]
         extern "system" {
             fn GetKeyboardLayoutList(nbuff: i32, lplist: *mut isize) -> i32;
             fn GetKeyboardLayout(idthread: u32) -> isize;
-            fn ActivateKeyboardLayout(hkl: isize, flags: u32) -> isize;
+            fn GetWindowThreadProcessId(hwnd: isize, lpdwidprocess: *mut u32) -> u32;
+            fn PostMessageW(hwnd: isize, msg: u32, wparam: usize, lparam: isize) -> i32;
         }
-        const KLF_ACTIVATE: u32 = 0x0001;
-        let cur = GetKeyboardLayout(0);
+        const WM_INPUTLANGCHANGEREQUEST: u32 = 0x0050;
+        // hwnd окна Liry Code
+        let hwnd: isize = match app.win.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
+            Some(w) => w.hwnd().map(|h| h.0 as isize).unwrap_or(0),
+            None => 0,
+        };
+        if hwnd == 0 { return "en".into(); }
+        let mut pid: u32 = 0;
+        let tid = GetWindowThreadProcessId(hwnd, &mut pid);
+        let cur = GetKeyboardLayout(tid);
         let n = GetKeyboardLayoutList(0, std::ptr::null_mut());
         if n <= 0 { return "en".into(); }
         let mut list = vec![0isize; n as usize];
@@ -1885,9 +1894,10 @@ fn switch_layout() -> String {
         let idx = list.iter().position(|&h| h == cur)
             .map(|i| (i + 1) % list.len())
             .unwrap_or_else(|| list.iter().position(|&h| h != cur).unwrap_or(0));
-        ActivateKeyboardLayout(list[idx], KLF_ACTIVATE);
+        let next = list[idx];
+        PostMessageW(hwnd, WM_INPUTLANGCHANGEREQUEST, 0, next);
         // low word HKL — language id: 0x19 = русский
-        let langid = (list[idx] & 0xFFFF) as u32;
+        let langid = (next & 0xFFFF) as u32;
         if langid & 0xFF == 0x19 { "ru".into() } else { "en".into() }
     }
     #[cfg(not(windows))]
