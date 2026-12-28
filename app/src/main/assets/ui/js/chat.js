@@ -8,6 +8,9 @@ const selfCheck=()=>!O.voiceChatActive&&O.store.get('selfCheck',true)&&S.agent==
 // ---- fast / persistent режимы (переключатели в поповере reasoning) ----
 const PERSIST_SYS='PERSISTENT MODE: you are a long-running autonomous engineer. Never consider the work finished. After every change, inspect the project for remaining bugs, TODOs, missing tests, edge cases and improvements, fix them and continue. Do not stop after the first result and do not ask the user what to do next - keep improving the project autonomously and just briefly report what you did.';
 const PERSIST_CONTINUE='[persistent] Keep working autonomously on this project without stopping. Inspect the codebase right now: find bugs, failing or missing tests, TODOs, weak architecture, poor module hierarchy and structure, duplicated or dead code, UX problems. Fix and improve the most valuable thing first, then keep going step by step. Refactor for clarity, add tests where they are missing, keep the project structure clean, update docs if needed. Do not ask me questions and do not stop - just do the work and briefly report what you changed.';
+const PERSIST_CONTINUE_RU='[persistent] Продолжай работу автономно, не останавливаясь. Осмотри кодовую базу прямо сейчас: найди баги, падающие или отсутствующие тесты, TODO, слабые места архитектуры, плохую иерархию и структуру модулей, дублирующийся или мёртвый код, проблемы UX. Сначала сделай самое ценное улучшение, затем продолжай шаг за шагом. Рефактори для ясности, добавляй тесты там, где их не хватает, держи структуру проекта чистой, обновляй документацию при необходимости. Не задавай мне вопросов и не останавливайся — просто делай работу и кратко отчитывайся, что ты изменил.';
+// авто-сообщение персиста подстраивается под язык интерфейса
+const persistText=()=>O.store.get('lang','ru')==='en'?PERSIST_CONTINUE:PERSIST_CONTINUE_RU;
 function applyModes(){
 const persist=!!O.store.get('pcPersist',false);
   document.documentElement.dataset.pcPersist=persist?'1':'0';
@@ -211,7 +214,7 @@ O.chatInit=root=>{
       if(!O.store.get('pcPersist',false)||!S.sid||!S.up||pending)return;
       if(S.sid&&O.store.get('persistStop.'+S.sid,false))return;
       const st=S.status[S.sid];if(st&&st.type&&st.type!=='idle')return;
-      const draft=ta.value;ta.value=PERSIST_CONTINUE;try{onSend({auto:true});}catch(e){}ta.value=draft;onInput();
+      const draft=ta.value;ta.value=persistText();try{onSend({auto:true});}catch(e){}ta.value=draft;onInput();
     },10000);
   };
   bus.on('status',sid=>{

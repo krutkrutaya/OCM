@@ -219,7 +219,7 @@
       'html[data-liry-pc][data-theme] .pc-tgl.on{color:var(--acc) !important}',
       'html[data-liry-pc][data-theme] .pc-tgl{transition:transform .16s var(--pc-ease),color .18s,background .18s}',
       'html[data-liry-pc][data-theme] .pc-tgl:active{transform:scale(.88)}',
-      'html[data-liry-pc][data-theme] .liry{transition:transform .2s var(--pc-ease)}',
+      'html[data-liry-pc][data-theme] .liry{transition:transform .32s var(--pc-spring)}',
       'html[data-liry-pc][data-theme] .liry:hover{transform:scale(1.04)}',
       // лёгкий намёк на анимацию появления терминала/консоли
       'html[data-liry-pc][data-theme] #agentlog>*,html[data-liry-pc][data-theme] #xwrap>*{animation:pcRise .18s ease both}',
@@ -247,10 +247,12 @@
       // отступы вкладок Context/MCP
       'html[data-liry-pc][data-theme] :is(#sp-context,#sp-mcp){padding:0 12px 14px !important}',
       'html[data-liry-pc][data-theme] .cx-cards{grid-template-columns:repeat(auto-fill,minmax(112px,1fr))}',
-      // hover как в opencode: подсветка выбранной категории, остальные затемняются
+      // hover как в opencode: подсветка категории (карточка + её строка), остальное тускнеет,
+      // но цветные точки-маркеры категорий остаются яркими и не «уходят»
       'html[data-liry-pc][data-theme] :is(.cx-rows,.cx-cards) :is(.cx-row,.cx-card){transition:opacity .18s ease,background .18s,border-color .18s,transform .18s var(--pc-spring)}',
-      'html[data-liry-pc][data-theme] .cx-rows:hover .cx-row,html[data-liry-pc][data-theme] .cx-cards:hover .cx-card{opacity:.42}',
-      'html[data-liry-pc][data-theme] .cx-rows:hover .cx-row:hover,html[data-liry-pc][data-theme] .cx-cards:hover .cx-card:hover{opacity:1 !important;background:var(--bg3);border-color:color-mix(in srgb,var(--fg) 40%,transparent);transform:translateY(-1px)}',
+      'html[data-liry-pc][data-theme] #sp-context.cx-hot .cx-chart{opacity:.32}',
+      'html[data-liry-pc][data-theme] #sp-context.cx-hot :is(.cx-row,.cx-card):not(.hot) :is(b,em,svg),html[data-liry-pc][data-theme] #sp-context.cx-hot :is(.cx-row,.cx-card):not(.hot) span:not(.cx-dot),html[data-liry-pc][data-theme] #sp-context.cx-hot :is(.cx-row,.cx-card):not(.hot) .cx-mini{opacity:.3}',
+      'html[data-liry-pc][data-theme] #sp-context :is(.cx-row,.cx-card).hot{background:var(--bg3) !important;border-color:color-mix(in srgb,var(--fg) 40%,transparent);transform:translateY(-1px)}',
       'html[data-liry-pc][data-theme] :is(#sp-context,#sp-mcp){padding:0 12px 14px !important}',
       // общие анимации: пружинистое нажатие и подъём при наведении для всех кнопок интерфейса
       'html[data-liry-pc][data-theme] button{transition:transform .2s var(--pc-spring),background-color .18s,color .18s,border-color .18s,opacity .18s}',
@@ -596,7 +598,18 @@
       const tools=h('div',{class:'pc-s-tools'},
         h('button',{title:O.tr('File hierarchy','Иерархия файлов'),onclick:()=>{try{if(O.setTab)O.setTab('files')}catch(e){}}},O.icon?O.icon('folder'):null),
         h('button',{title:O.tr('Feed','Лента'),onclick:()=>{try{if(O.setTab)O.setTab('news')}catch(e){}}},O.icon?O.icon('chat'):null),
-        h('button',{title:O.tr('Commands & terminal','Команды и терминал'),onclick:()=>{try{if(O.setTab)O.setTab('term')}catch(e){}}},O.icon?O.icon('terminal'):null));
+        h('button',{title:O.tr('Commands & terminal','Команды и терминал'),onclick:()=>{try{if(O.setTab)O.setTab('term')}catch(e){}}},O.icon?O.icon('terminal'):null),
+        h('button',{title:O.tr('Open current session in chat','Открыть текущую сессию в чате'),onclick:()=>{
+          try{
+            // самая свежая сессия (или открытая сейчас) возвращается в чат
+            const arr=Array.isArray(S.sessions)?S.sessions.slice():[];
+            arr.sort((a,b)=>((b.time&&b.time.updated)||0)-((a.time&&a.time.updated)||0));
+            const id=S.sid||(arr[0]&&arr[0].id);
+            if(O.setTab)O.setTab('chat');
+            if(id&&O.openSession)O.openSession(id);
+            const ta=O.$('#composer textarea');if(ta)ta.focus();
+          }catch(e){}
+        }},O.icon?O.icon('play'):null));
       const box=h('div',{id:'pc-sessions'},search,newBtn,list,prof,tools);
       main.insertBefore(box,main.firstChild);
 
@@ -774,7 +787,7 @@
         Object.keys(cats).forEach(k=>{
           const v=Math.round(cats[k]);if(v<=0)return;
           const w=Math.max(4,Math.round(v*100/total));
-          cards.append(h('div',{class:'cx-card',dataset:{v:String(v),lim:String(lim||0)},style:{animationDelay:(idx++*60)+'ms'}},
+          cards.append(h('div',{class:'cx-card','data-v':String(v),'data-lim':String(lim||0),'data-k':k,style:{animationDelay:(idx++*60)+'ms'}},
             h('span',{class:'cx-dot',style:{background:CAT_COL[k]}}),
             h('b',null,O.tr(k,CAT_RU[k])),
             h('em',null,fmtTok(v)+' · '+w+'%')));
@@ -787,23 +800,30 @@
         Object.keys(cats).forEach((k,i)=>{
           const v=Math.round(cats[k]);if(v<=0)return;
           const p=Math.round(v*100/total);
-          rows.append(h('div',{class:'cx-row',dataset:{v:String(v),lim:String(lim||0)},style:{animationDelay:(i*40)+'ms'}},O.icon(CAT_COL[k]==='#6fbf8b'?'terminal':'doc'),
+          rows.append(h('div',{class:'cx-row','data-v':String(v),'data-lim':String(lim||0),'data-k':k,style:{animationDelay:(i*40)+'ms'}},O.icon(CAT_COL[k]==='#6fbf8b'?'terminal':'doc'),
             h('span',null,O.tr(k,CAT_RU[k])),h('i',{class:'cx-mini'},h('u',{style:{width:p+'%'}})),h('b',null,fmtTok(v)),h('em',null,p+'%')));
         });
-        // hover как в opencode: подсветка строки/карточки, остальные затемняются,
-        // значение превращается в «16k / 256k» (токены / лимит контекста модели)
+        // hover как в opencode: курсор на элементе — подсвечивается он и связанная с ним
+        // карточка/строка той же категории, всё остальное тускнеет; мимо элементов — вкладка чистая
         if(!host._cxWired){host._cxWired=1;
-          const showLim=r=>{const b=r.querySelector('b');const v=r.dataset.v,lm=r.dataset.lim;if(b&&v!=null&&lm&&Number(lm)>0)b.textContent=fmtTok(Number(v))+' / '+fmtTok(Number(lm))};
-          const hideLim=r=>{const b=r.querySelector('b');const v=r.dataset.v;if(b&&v!=null)b.textContent=fmtTok(Number(v))};
+          const clear=()=>{
+            host.classList.remove('cx-hot');
+            host.querySelectorAll('.hot').forEach(x=>x.classList.remove('hot'));
+            host.querySelectorAll('.cx-row,.cx-card').forEach(r=>{const b=r.querySelector('b');const v=r.dataset.v;if(b&&v!=null)b.textContent=fmtTok(Number(v))});
+          };
           host.addEventListener('mouseover',e=>{
             const r=e.target&&e.target.closest?e.target.closest('.cx-row,.cx-card'):null;
-            if(!r||!host.contains(r))return;
-            showLim(r);
+            if(!r||!host.contains(r)){clear();return}
+            host.classList.add('cx-hot');
+            host.querySelectorAll('.hot').forEach(x=>x.classList.remove('hot'));
+            const k=r.dataset.k;
+            host.querySelectorAll('[data-k="'+k+'"]').forEach(x=>{
+              x.classList.add('hot');
+              const b=x.querySelector('b');const v=x.dataset.v,lm=x.dataset.lim;
+              if(b&&v!=null&&lm&&Number(lm)>0)b.textContent=fmtTok(Number(v))+' / '+fmtTok(Number(lm));
+            });
           });
-          host.addEventListener('mouseout',e=>{
-            const r=e.target&&e.target.closest?e.target.closest('.cx-row,.cx-card'):null;
-            if(r)hideLim(r);
-          });
+          host.addEventListener('mouseleave',clear);
         }
         host.append(head,bar,
           h('div',{class:'cx-sec'},O.tr('Context used','Занято контекстом')),cards,
@@ -846,37 +866,49 @@
       return true;
     }
 
-    // ---- сводка у иконок шапки: контекст сессии + расходы по API ----
+    // ---- сводка у бейджа со сферой: контекст сессии + расходы по API ----
     function buildUsage(){
       const O=window.OCM;if(!O||!O.$)return false;
-      // на ПК пилюля живёт в своей шапке окна, слева от «РУ»; fallback — мобильный pill
-      const bar=document.querySelector('#pc-title');
-      const winBox=bar&&bar.querySelector('.pc-win');
-      const anchor=winBox||O.$('#top .top-right-pill');
-      if(!anchor)return false;
+      // пилюля живёт в бейдже рядом со сферой Лири (там же кнопки панелей)
+      const pill=O.$('#top .top-right-pill');
+      if(!pill)return false;
       if(O.$('.pc-usage'))return true;
       const h=O.h;
       const fmtTok=n=>n>=1e6?(n/1e6).toFixed(1)+'M':n>=1000?Math.round(n/1000)+'k':String(Math.round(n||0));
       const el=h('span',{class:'pc-usage',title:O.tr('Session context · API spend','Контекст сессии · расход по API')},'◦ —');
-      anchor.insertBefore(el,winBox?winBox.firstChild:null);
+      pill.insertBefore(el,pill.firstChild);
       const upd=()=>{
         try{
           const S=O.S;const msgs=O.visibleMsgs(S.sid)||[];
+          // контекст = токены последнего ответа — ровно как во вкладке Context
           let used=0,cost=0;
           for(const m of msgs){const i=m.info||{};
             if(i.role==='assistant'&&i.cost)cost+=i.cost;
             if(i.role==='assistant'&&i.tokens){
               const t=i.tokens;
-              used=Math.max(used,(t.input||0)+(t.output||0)+(t.reasoning||0)+((t.cache&&t.cache.read)||0)+((t.cache&&t.cache.write)||0));
+              used=(t.input||0)+(t.output||0)+(t.reasoning||0)+((t.cache&&t.cache.read)||0)+((t.cache&&t.cache.write)||0);
             }
           }
           el.textContent='◦ '+(used?fmtTok(used):'—')+(cost>0?' · $'+cost.toFixed(2):'');
+          if(window.liryAvoid)window.liryAvoid();
         }catch(e){}
       };
       upd();
       if(O.bus&&O.bus.on)['meta','msg','part','status','session','open'].forEach(e=>O.bus.on(e,()=>{if(!upd._t)upd._t=setTimeout(()=>{upd._t=0;upd()},600)}));
       return true;
     }
+
+    // ---- сфера Лири уступает дорогу бейджу: при пересечении уезжает чуть левее, с анимацией ----
+    function liryAvoid(){
+      const O=window.OCM;const l=O&&O.$('#top .liry');const p=O&&O.$('#top .top-right-pill');
+      if(!l)return;
+      if(!p||!l.offsetWidth||!p.offsetWidth){l.style.transform='';return}
+      const lr=l.getBoundingClientRect(),pr=p.getBoundingClientRect();
+      const over=(lr.right+10)-pr.left; // сколько не хватает до зазора 10px
+      if(over>0)l.style.transform='translateX('+(-Math.ceil(over+6))+'px)';
+      else l.style.transform='';
+    }
+    window.liryAvoid=liryAvoid;
 
     // ---- переключатели панелей в шапке ----
     function buildToggles(){
@@ -949,6 +981,7 @@
       safe('context',buildContext);
       safe('mcp',buildMcp);
       safe('usage',buildUsage);
+      safe('avoid',()=>{setInterval(liryAvoid,700);addEventListener('resize',liryAvoid);setTimeout(liryAvoid,1200)});
       safe('grips',()=>{const a=O&&O.$('#pc-sessions');if(a)makeGrip(a,'right','sess',1);const b=O&&O.$('#pane-files');if(b)makeGrip(b,'right','files',1);const c=O&&O.$('#pane-side');if(c)makeGrip(c,'left','side',-1);});
       if(O&&O.setTab&&O.setTab.__pc&&O.$('#pc-sessions')&&O.$('#top .pc-tgl')&&O.$('#pc-activity')&&O.renderContextTab&&O.renderMcpTab)clearInterval(wrap);
     },250);

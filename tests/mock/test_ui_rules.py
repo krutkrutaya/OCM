@@ -152,13 +152,12 @@ class Regressions(unittest.TestCase):
         self.assertIn('Liry', LIRY)
 
     def test_context_hover_highlight(self):
-        self.assertIn('.cx-rows:hover .cx-row', DESKTOP)
-        self.assertIn('.cx-cards:hover .cx-card', DESKTOP)
-        self.assertIn('showLim', DESKTOP)
-        self.assertIn('hideLim', DESKTOP)
+        self.assertIn("host.classList.add('cx-hot')", DESKTOP)
+        self.assertIn('[data-k="', DESKTOP)
+        self.assertIn("host.addEventListener('mouseleave',clear)", DESKTOP)
 
     def test_context_limit_shown(self):
-        self.assertIn("dataset:{v:String(v),lim:String(lim||0)}", DESKTOP)
+        self.assertIn("'data-v':String(v),'data-lim':String(lim||0),'data-k':k", DESKTOP)
 
     def test_context_no_flash(self):
         self.assertIn('host._lastSig===sig', DESKTOP)
@@ -258,6 +257,31 @@ class Regressions(unittest.TestCase):
 
     def test_grip_line_thicker(self):
         self.assertIn('width:3px;border-radius:2px', DESKTOP)
+
+    def test_usage_pill_next_to_liry(self):
+        self.assertIn("O.$('#top .top-right-pill')", DESKTOP)
+        # контекст = токены последнего ответа, не максимум за сессию
+        self.assertIn('used=(t.input||0)+(t.output||0)+(t.reasoning||0)', DESKTOP)
+
+    def test_persist_bilingual(self):
+        self.assertIn('PERSIST_CONTINUE_RU', CHAT)
+        self.assertIn('ta.value=persistText()', CHAT)
+
+    def test_context_dim_points_alive(self):
+        self.assertIn('span:not(.cx-dot)', DESKTOP)
+        self.assertIn("host.classList.add('cx-hot')", DESKTOP)
+        self.assertIn('[data-k="', DESKTOP)
+        # старое затемнение по контейнеру убрано: рядом с элементами ничего не гаснет
+        self.assertNotIn('.cx-rows:hover .cx-row{opacity', DESKTOP)
+
+    def test_liry_avoid_pill(self):
+        self.assertIn('function liryAvoid', DESKTOP)
+        self.assertIn('translateX(', DESKTOP)
+        self.assertIn('.liry{transition:transform .32s var(--pc-spring)}', DESKTOP)
+
+    def test_tools_fourth_resume(self):
+        self.assertIn("O.tr('Open current session in chat','Открыть текущую сессию в чате')", DESKTOP)
+        self.assertIn('O.openSession(id)', DESKTOP)
 
 
 def _register_dynamic(cls, name, fn):
