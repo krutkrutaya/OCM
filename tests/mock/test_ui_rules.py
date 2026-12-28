@@ -245,8 +245,9 @@ class Regressions(unittest.TestCase):
         self.assertIn('animation:pcPersistFlow 3.4s ease-in-out infinite !important', DESKTOP)
 
     def test_layout_programmatic(self):
-        # раскладка меняется ActivateKeyboardLayout — независимо от кейбинда пользователя
-        self.assertIn('ActivateKeyboardLayout', RUST_SRC)
+        # раскладка: PostMessage(WM_INPUTLANGCHANGEREQUEST) на hwnd окна — независимо от кейбинда пользователя
+        self.assertIn('PostMessageW', RUST_SRC)
+        self.assertIn('WM_INPUTLANGCHANGEREQUEST', RUST_SRC)
         self.assertIn('GetKeyboardLayoutList', RUST_SRC)
 
     def test_context_real_limits(self):
