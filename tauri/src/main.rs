@@ -1874,6 +1874,9 @@ fn switch_layout(app: &Arc<App>) -> String {
             fn GetKeyboardLayoutList(nbuff: i32, lplist: *mut isize) -> i32;
             fn GetKeyboardLayout(idthread: u32) -> isize;
             fn GetWindowThreadProcessId(hwnd: isize, lpdwidprocess: *mut u32) -> u32;
+            fn GetCurrentThreadId() -> u32;
+            fn AttachThreadInput(idattach: u32, idattachto: u32, fattach: i32) -> i32;
+            fn ActivateKeyboardLayout(hkl: isize, flags: u32) -> isize;
             fn PostMessageW(hwnd: isize, msg: u32, wparam: usize, lparam: isize) -> i32;
         }
         const WM_INPUTLANGCHANGEREQUEST: u32 = 0x0050;
@@ -1895,6 +1898,14 @@ fn switch_layout(app: &Arc<App>) -> String {
             .map(|i| (i + 1) % list.len())
             .unwrap_or_else(|| list.iter().position(|&h| h != cur).unwrap_or(0));
         let next = list[idx];
+        // раскладка per-thread: приклеиваем input-состояние потока сервера к потоку окна,
+        // активируем раскладку и отклеиваемся — активация распространяется на поток WebView2
+        const KLF_ACTIVATE: u32 = 0x0001;
+        let srv_tid = GetCurrentThreadId();
+        AttachThreadInput(srv_tid, tid, 1);
+        ActivateKeyboardLayout(next, KLF_ACTIVATE);
+        AttachThreadInput(srv_tid, tid, 0);
+        // дубль-сообщение системе на случай, если окно в foreground перехватит ввод
         PostMessageW(hwnd, WM_INPUTLANGCHANGEREQUEST, 0, next);
         // low word HKL — language id: 0x19 = русский
         let langid = (next & 0xFFFF) as u32;
