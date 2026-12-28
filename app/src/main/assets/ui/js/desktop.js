@@ -822,16 +822,11 @@
             const b=e.target&&e.target.closest?e.target.closest('i[data-v]'):null;
             const tip=chart.querySelector('.cx-chart-tip');
             if(!b||!tip)return;
-            chart.classList.add('ax');
-            chart.querySelectorAll('i.hot').forEach(x=>x.classList.remove('hot'));
-            b.classList.add('hot');
             tip.textContent='#'+(Number(b.dataset.i)+1)+' · +'+fmtTok(Number(b.dataset.v));
             tip.style.left=b.offsetLeft+'px';
             tip.classList.add('on');
           });
           chart.addEventListener('mouseleave',()=>{
-            chart.classList.remove('ax');
-            chart.querySelectorAll('i.hot').forEach(x=>x.classList.remove('hot'));
             const tip=chart.querySelector('.cx-chart-tip');if(tip)tip.classList.remove('on');
           });
         }
