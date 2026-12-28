@@ -397,9 +397,11 @@
         brand.append(document.createTextNode('Liry Code'));
         const kbdBtn=document.createElement('button');
         kbdBtn.type='button';kbdBtn.className='pc-kbd';kbdBtn.title=O.tr('Switch keyboard layout (Alt+Shift)','Сменить раскладку (Alt+Shift)');kbdBtn.textContent='РУ';
-        kbdBtn.addEventListener('click',e=>{e.stopPropagation();try{const r=JSON.parse(D.send('win:kbd',{})||'{}');kbdBtn.textContent=r&&r.lang==='ru'?'РУ':'EN'}catch(_){kbdBtn.textContent=kbdBtn.textContent==='РУ'?'EN':'РУ'}});
-        // кнопка показывает РЕАЛЬНУЮ раскладку: юзер может менять её своим системным кейбиндом
-        setInterval(()=>{try{const r=JSON.parse(D.send('win:lang',{})||'{}');if(r&&r.lang){const t=r.lang==='ru'?'РУ':'EN';if(kbdBtn.textContent!==t)kbdBtn.textContent=t}}catch(_){}},800);
+        let lastKbdClick=0;
+        kbdBtn.addEventListener('click',e=>{e.stopPropagation();lastKbdClick=Date.now();try{const r=JSON.parse(D.send('win:kbd',{})||'{}');kbdBtn.textContent=r&&r.lang==='ru'?'РУ':'EN'}catch(_){kbdBtn.textContent=kbdBtn.textContent==='РУ'?'EN':'РУ'}});
+        // кнопка показывает РЕАЛЬНУЮ раскладку: юзер может менять её своим системным кейбиндом.
+        // Пауза после клика: ответ RPC авторитетен, поллер не должен его перебивать чтением в гонке.
+        setInterval(()=>{if(Date.now()-lastKbdClick<1500)return;try{const r=JSON.parse(D.send('win:lang',{})||'{}');if(r&&r.lang){const t=r.lang==='ru'?'РУ':'EN';if(kbdBtn.textContent!==t)kbdBtn.textContent=t}}catch(_){}},800);
         const winBox=document.createElement('div');
         winBox.className='pc-win';
         winBox.append(kbdBtn);

@@ -1936,6 +1936,7 @@ fn current_layout_lang(app: &Arc<App>) -> String {
         let mut fpid: u32 = 0;
         let ftid = GetWindowThreadProcessId(fh, &mut fpid);
         let hkl = GetKeyboardLayout(ftid);
+        kbd_log(app, &format!("winlang: tid={} fh={} ftid={} hkl={:#x}", tid, fh, ftid, hkl));
         if ((hkl & 0xFFFF) as u32) & 0xFF == 0x19 { "ru".into() } else { "en".into() }
     }
     #[cfg(not(windows))]
