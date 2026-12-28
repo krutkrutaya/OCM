@@ -159,8 +159,8 @@
       'html[data-liry-pc][data-theme] #msgs{max-width:none;margin:0;width:100%;padding-left:8px;padding-right:8px;overflow-x:hidden}',
       'html[data-liry-pc][data-theme] #composer{max-width:none;margin:0;width:100%;padding:0 8px 16px !important}',
       'html[data-liry-pc][data-theme] #composer .cbox{width:100%;max-width:none !important;margin:0 !important}',
-      // persistent: мягкое переливание фона, пока включён режим
-      'html[data-liry-pc][data-pc-persist="1"] #composer .cbox{background-image:linear-gradient(110deg,transparent 30%,color-mix(in srgb,var(--fg) 6%,transparent) 45%,color-mix(in srgb,var(--fg) 11%,transparent) 50%,color-mix(in srgb,var(--fg) 6%,transparent) 55%,transparent 70%);background-size:200% 100%;animation:pcPersistFlow 3.4s ease-in-out infinite}',
+      // persistent: мягкое переливание фона, пока включён режим (!important — flat.css бьёт фон композера)
+      'html[data-liry-pc][data-pc-persist="1"] #composer .cbox{background-image:linear-gradient(110deg,transparent 30%,color-mix(in srgb,var(--fg) 6%,transparent) 45%,color-mix(in srgb,var(--fg) 11%,transparent) 50%,color-mix(in srgb,var(--fg) 6%,transparent) 55%,transparent 70%) !important;background-size:200% 100% !important;animation:pcPersistFlow 3.4s ease-in-out infinite !important}',
       '@keyframes pcPersistFlow{0%{background-position:200% 0}100%{background-position:-200% 0}}',
       'html[data-liry-pc][data-theme] #msgs .empty.hub{padding:0 8px 6px !important}',
       'html[data-liry-pc][data-theme] .hub-title{font-size:clamp(22px,2.2vw,30px) !important;line-height:1.15;overflow-wrap:anywhere}',
@@ -301,7 +301,7 @@
       'html[data-liry-pc][data-theme] .mm-it .ic{width:16px;height:16px}',
       'html[data-liry-pc][data-theme] .mm-sep{height:1px;background:var(--line);margin:4px 8px}',
       // плюс-меню: слева, у левого края текстбокса
-      'html[data-liry-pc][data-theme] .plus-menu{left:8px !important;transform:translateY(10px) scale(.96);transform-origin:bottom left;width:min(340px,calc(100vw - 24px)) !important;max-height:min(60vh,460px);border-radius:20px;box-shadow:0 18px 48px rgba(0,0,0,.32)}',
+      'html[data-liry-pc][data-theme] .plus-menu{position:fixed !important;left:0;top:0;bottom:auto !important;transform:translateY(10px) scale(.96);transform-origin:bottom left;width:min(340px,calc(100vw - 24px)) !important;max-height:min(60vh,460px);border-radius:20px;box-shadow:0 18px 48px rgba(0,0,0,.32)}',
       'html[data-liry-pc][data-theme] .plus-menu.on{transform:translateY(0) scale(1) !important}',
       'html[data-liry-pc][data-theme] .plus-row{padding:8px 10px;border-radius:14px;transition:background .16s,transform .16s var(--pc-spring)}',
       'html[data-liry-pc][data-theme] .plus-row:hover{background:var(--bg3);transform:translateX(2px)}',
@@ -388,7 +388,7 @@
         brand.append(document.createTextNode('Liry Code'));
         const kbdBtn=document.createElement('button');
         kbdBtn.type='button';kbdBtn.className='pc-kbd';kbdBtn.title=O.tr('Switch keyboard layout (Alt+Shift)','Сменить раскладку (Alt+Shift)');kbdBtn.textContent='РУ';
-        kbdBtn.addEventListener('click',e=>{e.stopPropagation();D.send('win:kbd',{});kbdBtn.textContent=kbdBtn.textContent==='РУ'?'EN':'РУ'});
+        kbdBtn.addEventListener('click',e=>{e.stopPropagation();try{const r=JSON.parse(D.send('win:kbd',{})||'{}');kbdBtn.textContent=r&&r.lang==='ru'?'РУ':'EN'}catch(_){kbdBtn.textContent=kbdBtn.textContent==='РУ'?'EN':'РУ'}});
         const winBox=document.createElement('div');
         winBox.className='pc-win';
         winBox.append(kbdBtn);

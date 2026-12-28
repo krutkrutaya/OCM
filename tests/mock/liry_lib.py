@@ -35,7 +35,7 @@ DESKTOP_SELECTORS = [
     '.pc-grip{', '.pc-grip.lf:before{left:0 !important', '.pc-grip.rt:before{left:auto !important;right:0 !important',
     '.pc-kbd{', '.status-line.pending-line{display:none',
     '.voice-dock{', '.pc-tgl.on{background:var(--fg)',
-    '.plus-menu{left:8px', '.plus-row{',
+    '.plus-menu{position:fixed !important', '.plus-row{',
     '.lc-drop-root{display:flex', '.lc-sheet.lc-drop{position:relative',
     'pcPanelL', 'pcPanelR', 'pcTglPop', 'pcSendPop', 'pcBreathe',
     'makeGrip(', "'sess',1", "'files',1", "'side',-1",
@@ -56,7 +56,7 @@ APP_CSS_SELECTORS = [
 
 
 RUST_MARKERS = [
-    'fn switch_layout()', 'keybd_event(VK_MENU', '"win:kbd"', 'kill_stale_cores()',
+    'fn switch_layout()', 'ActivateKeyboardLayout', 'GetKeyboardLayoutList', '"win:kbd"', 'kill_stale_cores()',
     '"pickFile" =>', 'Choose agent (.md)', 'opencode/agent', '.maximized(true)',
     'fn copy_dir_all', 'state.join("data")', 'XDG_CONFIG_HOME", state.join("config")',
     '"startVoiceInput"', 'fn asr_start', 'SherpaOnnxCreateOnlineRecognizer',

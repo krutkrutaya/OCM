@@ -234,13 +234,20 @@ class Regressions(unittest.TestCase):
     def test_plus_menu_left_and_above(self):
         self.assertIn("document.body.append(plusMenu)", CHAT)
         self.assertIn("plusMenu.style.zIndex=1700", CHAT)
-        self.assertIn('.plus-menu{left:8px !important', DESKTOP)
+        # fixed-позиционирование: координаты ставит JS у текстбокса, flat.css bottom перебит
+        self.assertIn('.plus-menu{position:fixed !important;left:0;top:0;bottom:auto !important', DESKTOP)
 
     def test_cbox_full_width(self):
         self.assertIn('#composer .cbox{width:100%;max-width:none !important;margin:0 !important', DESKTOP)
 
     def test_persistent_flow_animation(self):
-        self.assertIn('pcPersistFlow', DESKTOP)
+        # !important — flat.css перебивает фон композера своим shorthand'ом
+        self.assertIn('animation:pcPersistFlow 3.4s ease-in-out infinite !important', DESKTOP)
+
+    def test_layout_programmatic(self):
+        # раскладка меняется ActivateKeyboardLayout — независимо от кейбинда пользователя
+        self.assertIn('ActivateKeyboardLayout', RUST_SRC)
+        self.assertIn('GetKeyboardLayoutList', RUST_SRC)
 
     def test_context_real_limits(self):
         self.assertIn('mi.limit.context', DESKTOP)

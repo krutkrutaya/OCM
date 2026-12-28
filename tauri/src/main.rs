@@ -1789,8 +1789,12 @@ fn handle_conn(app: Arc<App>, stream: std::net::TcpStream) -> std::io::Result<()
             "/_rpc/ld" => {
                 let v: Value = serde_json::from_str(&body).unwrap_or(json!({}));
                 let ch = v["channel"].as_str().unwrap_or("");
+                let mut reply: Vec<u8> = b"{}".to_vec();
                 match ch {
-                    "win:kbd" => { switch_layout(); }
+                    "win:kbd" => {
+                        let lang = switch_layout();
+                        reply = format!(r#"{{"lang":"{}"}}"#, lang).into_bytes();
+                    }
                     "win:maximize" | "win:minimize" | "win:close" | "win:drag" | "win:fullscreen" => win_ctl(&app, ch),
                     "win:resize" => { win_resize(&app, v["payload"]["dir"].as_str().unwrap_or("")); }
                     "tts:started" => {
@@ -1812,7 +1816,7 @@ fn handle_conn(app: Arc<App>, stream: std::net::TcpStream) -> std::io::Result<()
                     "voice:pcm" => { asr_pcm(&app, v["payload"].as_str().unwrap_or("")); }
                     _ => {}
                 }
-                respond(stream, 200, "application/json", b"{}")
+                respond(stream, 200, "application/json", &reply)
             }
             _ => respond(stream, 404, "text/plain", b"not found"),
         }
@@ -1859,21 +1863,35 @@ fn win_ctl(app: &Arc<App>, ch: &str) {
     }
 }
 
-/// Переключение раскладки клавиатуры: WebView2 иногда глотает Alt+Shift —
-/// синтетическое нажатие через keybd_event срабатывает всегда.
-fn switch_layout() {
+/// Переключение раскладки программно: ActivateKeyboardLayout активирует следующую
+/// раскладку из списка системы — работает независимо от того, какой кейбинд смены
+/// раскладки настроен у пользователя (Alt+Shift, Ctrl+Shift, Win+Space — неважно).
+fn switch_layout() -> String {
     #[cfg(windows)]
     unsafe {
         #[link(name = "user32")]
-        extern "system" { fn keybd_event(bvk: u8, bscan: u8, dwflags: u32, dwextrainfo: u32); }
-        const KEYEVENTF_KEYUP: u32 = 2;
-        const VK_MENU: u8 = 0x14;
-        const VK_SHIFT: u8 = 0x10;
-        keybd_event(VK_MENU, 0, 0, 0);
-        keybd_event(VK_SHIFT, 0, 0, 0);
-        keybd_event(VK_SHIFT, 0, KEYEVENTF_KEYUP, 0);
-        keybd_event(VK_MENU, 0, KEYEVENTF_KEYUP, 0);
+        extern "system" {
+            fn GetKeyboardLayoutList(nbuff: i32, lplist: *mut isize) -> i32;
+            fn GetKeyboardLayout(idthread: u32) -> isize;
+            fn ActivateKeyboardLayout(hkl: isize, flags: u32) -> isize;
+        }
+        const KLF_ACTIVATE: u32 = 0x0001;
+        let cur = GetKeyboardLayout(0);
+        let n = GetKeyboardLayoutList(0, std::ptr::null_mut());
+        if n <= 0 { return "en".into(); }
+        let mut list = vec![0isize; n as usize];
+        GetKeyboardLayoutList(n, list.as_mut_ptr());
+        // следующая раскладка по кругу; если текущей нет в списке — первая не-текущая
+        let idx = list.iter().position(|&h| h == cur)
+            .map(|i| (i + 1) % list.len())
+            .unwrap_or_else(|| list.iter().position(|&h| h != cur).unwrap_or(0));
+        ActivateKeyboardLayout(list[idx], KLF_ACTIVATE);
+        // low word HKL — language id: 0x19 = русский
+        let langid = (list[idx] & 0xFFFF) as u32;
+        if langid & 0xFF == 0x19 { "ru".into() } else { "en".into() }
     }
+    #[cfg(not(windows))]
+    { "en".to_string() }
 }
 
 fn win_resize(app: &Arc<App>, dir: &str) {

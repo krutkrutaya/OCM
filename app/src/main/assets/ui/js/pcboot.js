@@ -40,7 +40,7 @@
     };
   }catch(e){}
 
-  // раскладка: Ctrl+Shift (когда Windows-комбинация глотается WebView2) → эмулируем Alt+Shift
+  // раскладка: Ctrl+Shift (когда Windows-комбинация глотается WebView2) → программная смена раскладки
   try{
     var csDown=0,csOther=false;
     document.addEventListener('keydown',function(e){
