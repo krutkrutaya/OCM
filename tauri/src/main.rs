@@ -1899,7 +1899,9 @@ fn switch_layout(app: &Arc<App>) -> String {
             fn GetKeyboardLayout(idthread: u32) -> isize;
             fn GetWindowThreadProcessId(hwnd: isize, lpdwidprocess: *mut u32) -> u32;
             fn keybd_event(bvk: u8, bscan: u8, dwflags: u32, dwextrainfo: u32);
+            fn PostMessageW(hwnd: isize, msg: u32, wparam: usize, lparam: isize) -> i32;
         }
+        const WM_INPUTLANGCHANGEREQUEST: u32 = 0x0050;
         const KEYEVENTF_KEYUP: u32 = 2;
         const VK_MENU: u8 = 0x14;
         const VK_SHIFT: u8 = 0x10;
@@ -1916,7 +1918,14 @@ fn switch_layout(app: &Arc<App>) -> String {
         let tid = GetWindowThreadProcessId(hwnd, &mut pid);
         let n = GetKeyboardLayoutList(0, std::ptr::null_mut());
         if n <= 1 { return "en".into(); } // одна раскладка — переключать не на что
+        let mut list = vec![0isize; n as usize];
+        GetKeyboardLayoutList(n, list.as_mut_ptr());
         let before = GetKeyboardLayout(tid);
+        // следующая раскладка по кругу (для WM_INPUTLANGCHANGEREQUEST)
+        let idx = list.iter().position(|&h| h == before)
+            .map(|i| (i + 1) % list.len())
+            .unwrap_or_else(|| list.iter().position(|&h| h != before).unwrap_or(0));
+        let next = list[idx];
         // 1) эмулируем системный кейбинд пользователя из реестра
         match layout_toggle_hotkey() {
             2 => {
@@ -1938,8 +1947,14 @@ fn switch_layout(app: &Arc<App>) -> String {
         }
         std::thread::sleep(std::time::Duration::from_millis(90));
         let mut after = GetKeyboardLayout(tid);
-        // 2) кейбинд пользователя мог быть переназначен/убран — тогда Win+Space,
-        // он есть у всех на Win10/11 и не отключается: переключает всегда
+        // 2) кейбинд мог быть переназначен/убран: просим систему сменить раскладку
+        // у фокусного окна WebView2 (это штатный путь, работает при активном окне)
+        if after == before {
+            PostMessageW(hwnd, WM_INPUTLANGCHANGEREQUEST, 0, next);
+            std::thread::sleep(std::time::Duration::from_millis(120));
+            after = GetKeyboardLayout(tid);
+        }
+        // 3) последний дубль — Win+Space, он есть у всех на Win10/11 и не отключается
         if after == before {
             keybd_event(VK_LWIN, 0, 0, 0);
             keybd_event(VK_SPACE, 0, 0, 0);
