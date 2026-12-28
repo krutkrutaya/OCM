@@ -333,7 +333,13 @@
       'html[data-liry-pc][data-theme] .pc-grip{position:absolute;top:0;bottom:0;width:12px;cursor:col-resize;z-index:25;touch-action:none}',
       'html[data-liry-pc][data-theme] .pc-grip.rt{right:0}',
       'html[data-liry-pc][data-theme] .pc-grip.lf{left:0}',
-      'html[data-liry-pc][data-theme] .pc-grip:before{content:"";position:absolute;top:0;bottom:0;left:5px;width:2px;border-radius:2px;background:transparent;transition:background .18s,box-shadow .18s}',
+      'html[data-liry-pc][data-theme] #winter{z-index:1600 !important}',
+      'html[data-liry-pc][data-theme] .effort-pop{z-index:1650 !important}',
+      'html[data-liry-pc][data-theme] .model-ctx{z-index:1640 !important}',
+      // короткая сводка контекста/расходов слева от иконок в шапке
+      'html[data-liry-pc][data-theme] .pc-usage{display:inline-flex;align-items:center;height:28px;margin-right:8px;padding:0 10px;border-radius:999px;background:color-mix(in srgb,var(--fg) 7%,transparent);color:var(--mut);font:600 11px var(--lc-font,inherit);white-space:nowrap;overflow:hidden;transition:opacity .2s ease,transform .2s var(--pc-spring)}',
+      'html[data-liry-pc][data-theme] .pc-usage:hover{transform:translateY(-1px);color:var(--fg)}',
+      'html[data-liry-pc][data-theme] .pc-grip:before{content:"";position:absolute;top:0;bottom:0;left:5px;width:3px;border-radius:2px;background:transparent;transition:background .18s,box-shadow .18s}',
       'html[data-liry-pc][data-theme] .pc-grip:hover:before,html[data-liry-pc][data-theme] .pc-grip.drag:before{background:var(--fg);box-shadow:0 0 10px color-mix(in srgb,var(--fg) 45%,transparent)}',
       'html[data-liry-pc][data-theme] .pc-grip.drag{background:color-mix(in srgb,var(--fg) 6%,transparent)}',
       'html[data-liry-pc][data-theme] .pc-grip.lf:before{left:0 !important;right:auto !important}',
@@ -739,10 +745,15 @@
         const lt=(last&&last.info.tokens)||{};
         const cr=(lt.cache&&lt.cache.read)||0,cw=(lt.cache&&lt.cache.write)||0;
         let used=(lt.input||0)+(lt.output||0)+(lt.reasoning||0)+cr+cw;
-        const u=O.contextUsage?O.contextUsage(S.sid):null;
-        let lim=(u&&u.lim)||0;
+        // лимит контекста — из конфига текущей модели (напр. 256k для glm-5-3-flash)
+        const mi=S.model&&O.modelInfo(S.model.providerID,S.model.modelID);
+        let lim=(mi&&mi.limit&&mi.limit.context)||(u&&u.lim)||0;
         let pct=lim?Math.min(100,Math.round(used*100/lim)):((u&&u.pct)||0);
-        const hit=(cr+cw)>0?Math.round(cr*100/((lt.input||0)+cr+cw)):0;
+        // реальный cache hit по всем ответам сессии: sum(cache.read) / (input + cache.read + write)
+        let sumIn=0,sumRead=0,sumWrite=0;
+        for(const m of msgs){const t=(m.info&&m.info.tokens)||{};
+          if(m.info.role==='assistant'){sumIn+=(t.input||0);sumRead+=((t.cache&&t.cache.read)||0);sumWrite+=((t.cache&&t.cache.write)||0)}}
+        const hit=(sumIn+sumRead+sumWrite)>0?Math.min(100,Math.round(sumRead*100/(sumIn+sumRead+sumWrite))):0;
         const total=Object.values(cats).reduce((a,b)=>a+b,0)||1;
         // без рефреша, если данные не изменились — иначе вкладка мигает
         const sig=pct+'|'+hit+'|'+fmtTok(used)+'|'+Object.values(cats).map(v=>Math.round(v)).join(',');
@@ -836,6 +847,31 @@
       return true;
     }
 
+    // ---- сводка у иконок шапки: контекст сессии + расходы по API ----
+    function buildUsage(){
+      const O=window.OCM;const pill=O&&O.$('#top .top-right-pill');if(!pill)return false;
+      if(O.$('#top .pc-usage'))return true;
+      const el=h('span',{class:'pc-usage',title:O.tr('Session context · API spend','Контекст сессии · расход по API')},'◦ —');
+      pill.insertBefore(el,pill.firstChild);
+      const upd=()=>{
+        try{
+          const S=O.S;const msgs=O.visibleMsgs(S.sid)||[];
+          let used=0,cost=0;
+          for(const m of msgs){const i=m.info||{};
+            if(i.role==='assistant'&&i.cost)cost+=i.cost;
+            if(i.role==='assistant'&&i.tokens){
+              const t=i.tokens;
+              used=Math.max(used,(t.input||0)+(t.output||0)+(t.reasoning||0)+((t.cache&&t.cache.read)||0)+((t.cache&&t.cache.write)||0));
+            }
+          }
+          el.textContent='◦ '+(used?fmtTok(used):'—')+(cost>0?' · $'+cost.toFixed(2):'');
+        }catch(e){}
+      };
+      upd();
+      if(O.bus&&O.bus.on)['meta','msg','part','status','session','open'].forEach(e=>O.bus.on(e,()=>{if(!upd._t)upd._t=setTimeout(()=>{upd._t=0;upd()},600)}));
+      return true;
+    }
+
     // ---- переключатели панелей в шапке ----
     function buildToggles(){
       const O=window.OCM;
@@ -906,6 +942,7 @@
       safe('activity',buildActivity);
       safe('context',buildContext);
       safe('mcp',buildMcp);
+      safe('usage',buildUsage);
       safe('grips',()=>{const a=O&&O.$('#pc-sessions');if(a)makeGrip(a,'right','sess',1);const b=O&&O.$('#pane-files');if(b)makeGrip(b,'right','files',1);const c=O&&O.$('#pane-side');if(c)makeGrip(c,'left','side',-1);});
       if(O&&O.setTab&&O.setTab.__pc&&O.$('#pc-sessions')&&O.$('#top .pc-tgl')&&O.$('#pc-activity')&&O.renderContextTab&&O.renderMcpTab)clearInterval(wrap);
     },250);

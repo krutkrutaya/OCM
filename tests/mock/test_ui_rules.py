@@ -207,6 +207,58 @@ class Regressions(unittest.TestCase):
     def test_sliders_button_removed_from_sidebar(self):
         self.assertNotIn("title:O.tr('Settings','Настройки'),onclick:()=>O.openSettings", DESKTOP)
 
+    def test_snow_layering(self):
+        self.assertIn('#winter{z-index:1600 !important', DESKTOP)
+        self.assertIn('.effort-pop{z-index:1650 !important', DESKTOP)
+        self.assertIn('.model-ctx{z-index:1640 !important', DESKTOP)
+
+    def test_snow_click_gate(self):
+        self.assertIn('function snowAt(x,y)', WINTER)
+        self.assertIn('if(!snowAt(e.clientX,e.clientY))return;', WINTER)
+        # тап больше не осыпает снег сам по себе — только перетаскивание
+        self.assertNotIn('shedAt(e.clientX,e.clientY,1,true)', WINTER)
+
+    def test_snow_wipe_selection_fix(self):
+        self.assertIn("if(e.cancelable)e.preventDefault()", WINTER)
+        self.assertIn("removeAllRanges", WINTER)
+        self.assertIn("snow-wiping", WINTER)
+
+    def test_usage_pill(self):
+        self.assertIn("class:'pc-usage'", DESKTOP)
+        self.assertIn("cost.toFixed(2)", DESKTOP)
+        self.assertIn('.pc-usage{', DESKTOP)
+
+    def test_effort_popover_right_aligned(self):
+        self.assertIn('let left=cr.right-pw;', CHAT)
+        self.assertIn('cr.top-ph-10', CHAT)
+
+    def test_plus_menu_left_and_above(self):
+        self.assertIn("document.body.append(plusMenu)", CHAT)
+        self.assertIn("plusMenu.style.zIndex=1700", CHAT)
+        self.assertIn('.plus-menu{left:8px !important', DESKTOP)
+
+    def test_cbox_full_width(self):
+        self.assertIn('#composer .cbox{width:100%;max-width:none !important;margin:0 !important', DESKTOP)
+
+    def test_persistent_flow_animation(self):
+        self.assertIn('pcPersistFlow', DESKTOP)
+
+    def test_context_real_limits(self):
+        self.assertIn('mi.limit.context', DESKTOP)
+        self.assertIn('sumRead*100/(sumIn+sumRead+sumWrite)', DESKTOP)
+
+    def test_effort_slider_thick(self):
+        self.assertIn('height:16px;margin-top:-8px', APP_CSS)
+
+    def test_context_rows_not_locked_by_animation(self):
+        self.assertIn('animation:pcRise .3s ease backwards', APP_CSS)
+
+    def test_tooltip_suppressed_in_popovers(self):
+        self.assertIn("document.querySelector('.effort-pop,.model-ctx')", DESKTOP)
+
+    def test_grip_line_thicker(self):
+        self.assertIn('width:3px;border-radius:2px', DESKTOP)
+
 
 def _register_dynamic(cls, name, fn):
     fn.__name__ = name

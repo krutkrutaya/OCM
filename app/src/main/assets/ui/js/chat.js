@@ -77,8 +77,23 @@ O.chatInit=root=>{
       row('sparkles',md.viz?O.tr('Visualization: on','Визуализация: включена'):O.tr('Visualization','Режим визуализации'),null,()=>O.setChatMode('viz',!md.viz)),
       row('check',O.tr('Favorites','Избранное'),null,()=>O.openFavorites()),
       O.openConnectors?row('plug',O.tr('Connectors','Коннекторы'),null,()=>O.openConnectors()):null);
-    comp.append(plusMenu);
-    requestAnimationFrame(()=>plusMenu&&plusMenu.classList.add('on'));
+    if(document.documentElement.hasAttribute('data-liry-pc')){
+      // на ПК меню живёт на уровне body: снег под ним, позиция у текстбокса
+      document.body.append(plusMenu);
+      plusMenu.style.zIndex=1700;
+      requestAnimationFrame(()=>{
+        const cbox=document.querySelector('#composer .cbox');
+        const cr=cbox?cbox.getBoundingClientRect():plusBtn.getBoundingClientRect();
+        const pw=plusMenu.offsetWidth,ph=plusMenu.offsetHeight;
+        let left=cr.left+4;left=Math.max(8,Math.min(left,innerWidth-pw-8));
+        let top=cr.top-ph-10;if(top<8)top=8;
+        plusMenu.style.left=left+'px';plusMenu.style.top=top+'px';
+        plusMenu&&plusMenu.classList.add('on');
+      });
+    }else{
+      comp.append(plusMenu);
+      requestAnimationFrame(()=>plusMenu&&plusMenu.classList.add('on'));
+    }
     document.addEventListener('pointerdown',plusOutside,true);
   }},O.icon('plus'));
   agentChip=h('button',{class:'hud-pill agent-pill',onclick:()=>O.openAgents()},h('span',null,'Build'),O.icon('chevD'));

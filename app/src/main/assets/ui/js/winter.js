@@ -158,14 +158,22 @@ function shedAt(x,y,power,withPuffs){
     }
   }
 }
-// нажали на снег — он осыпается именно в этом месте; выделение текста не трогаем
+// зажали на снеге — начинаем стирание; клики по интерфейсу снег не трогают
+function snowAt(x,y){
+  for(const b of boxes){
+    const k=Math.round((x-b.x0)/STEP);if(k<0||k>=b.p.n)continue;
+    const c=Math.max(0,Math.min(b.p.n-1,k));
+    if(b.p.h[c]>1)return true;
+  }
+  return false;
+}
 function tap(e){
   if(!cv||(e.target.closest&&e.target.closest('.sh-root,.lc-drop-root,.mm,.effort-pop,.model-ctx,.plus-menu,.pc-tip,.ne-dd-list,.sheet')))return;
   if(e.pointerType==='mouse'&&e.button!==0)return;
+  if(!snowAt(e.clientX,e.clientY))return;   // снег есть только тут — иначе обычный клик по интерфейсу
   if(e.cancelable)e.preventDefault();
   try{const s=getSelection();if(s)s.removeAllRanges()}catch(_){}
   document.body.classList.add('snow-wiping');
-  shedAt(e.clientX,e.clientY,1,true);
   dragId=e.pointerId;dragX=e.clientX;dragY=e.clientY;
 }
 // зажали и ведём курсором/пальцем — снег плавно стирается по траектории
