@@ -3,7 +3,7 @@
 (function(root){
 /* Чистая логика наклона (tests/unit.js): снег осыпается только при сильном наклоне,
    который держится непрерывно дольше 3 секунд. Краткий наклон и тряска не считаются. */
-const TILT={side:7.5,flip:-7,holdMs:3000,keepSide:6,keepFlip:-5.5};
+const TILT={side:7.5,flip:-7,holdMs:1500,keepSide:6,keepFlip:-5.5};
 function tiltStep(st,g,now){
   const x=g&&g.x,y=g&&g.y;
   if(x==null||y==null)return{st:{since:null,dir:0},shed:false,flip:false,side:false};
