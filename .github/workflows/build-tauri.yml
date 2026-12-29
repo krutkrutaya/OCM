@@ -7,6 +7,8 @@ name: Build PC (Tauri/Rust)
 on:
   push:
     branches: [main, pc-port]
+  pull_request:
+    branches: [main]
   workflow_dispatch:
 
 permissions:
