@@ -39,9 +39,9 @@ let tray = null;
 let gateKey = '';
 
 const UI_METHODS = [
-  'applyAppUpdate', 'applyCoreUpdate', 'cacheMediaImage', 'cancelVoiceInput', 'cfgRead',
+  'applyAppUpdate', 'applyCoreUpdate', 'attachMode', 'cacheMediaImage', 'cancelVoiceInput', 'cfgRead',
   'cfgWrite', 'checkUpdates', 'copy', 'drop', 'extHttp', 'fs', 'grant', 'http',
-  'immersiveOn', 'insets', 'install', 'isOnline', 'localModel', 'ls', 'minimize',
+  'immersiveOn', 'insets', 'install', 'isOnline', 'keepAwake', 'localModel', 'ls', 'minimize',
   'notify', 'openApp', 'openLink', 'pasteText', 'pickFile', 'pickPath', 'preparePreview',
   'readLog', 'readText', 'resetConfig', 'resetInstall', 'restartServer', 'saveMediaImage',
   'setFlag', 'setImmersive', 'setTheme', 'setVoiceChatActive', 'share', 'shareImage',

@@ -289,6 +289,22 @@ class Bridge {
     this.ctx.pickDialogs.pickPath();
   }
 
+  // режим вложений в чате: 1 = любые, 2 = только без attach=false (паритет MainActivity.attachMode)
+  attachMode(accepts) {
+    this.ctx.prefs.put('chatAttach', accepts ? '1' : '2');
+  }
+
+  // не давать экрану засыпать, пока агент работает (паритет MainActivity.keepAwake)
+  keepAwake(on) {
+    const { powerSaveBlocker } = require('electron');
+    if (on) {
+      if (!this._psb) this._psb = new powerSaveBlocker('prevent-display-sleep');
+    } else if (this._psb && powerSaveBlocker.isStarted(this._psb)) {
+      powerSaveBlocker.stop(this._psb);
+      this._psb = null;
+    }
+  }
+
   // ---- разрешения / флаги / тема / окно ----
 
   grant(kind) {

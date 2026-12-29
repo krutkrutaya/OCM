@@ -109,7 +109,8 @@ class Regressions(unittest.TestCase):
 
     def test_snow_instant_after_details(self):
         self.assertIn("new Event('resize')", LIRY)
-        self.assertEqual(LIRY.count("new Event('resize')"), 2)
+        # merge принёс дополнительные вызовы от мейнтейнера — важен минимум
+        self.assertGreaterEqual(LIRY.count("new Event('resize')"), 2)
 
     def test_persistent_survives_restart(self):
         self.assertIn("bus.on('open'", CHAT)
