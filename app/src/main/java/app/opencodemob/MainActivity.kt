@@ -78,11 +78,13 @@ class MainActivity : ComponentActivity() {
     private val loader by lazy {
         val resp = File(cacheDir, "resp").apply { mkdirs() }
         val preview = File(cacheDir, "preview").apply { mkdirs() }
+        val blobs = Net.blobDir(this).apply { mkdirs() }
         WebViewAssetLoader.Builder()
             .setDomain("appassets.androidplatform.net")
             .addPathHandler("/assets/", WebViewAssetLoader.AssetsPathHandler(this))
             .addPathHandler("/_resp/", WebViewAssetLoader.InternalStoragePathHandler(this, resp))
             .addPathHandler("/_preview/", WebViewAssetLoader.InternalStoragePathHandler(this, preview))
+            .addPathHandler("/_blob/", WebViewAssetLoader.InternalStoragePathHandler(this, blobs))
             .build()
     }
 
@@ -92,8 +94,56 @@ class MainActivity : ComponentActivity() {
     private val notifPerm = registerForActivityResult(ActivityResultContracts.RequestPermission()) { emit("perms", JSONObject()) }
     // Android 10: полного доступа к файлам нет, вместо него обычные разрешения на хранилище
     private val storagePerm = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { emit("perms", JSONObject()) }
+    // Вложения чата: 0 — обычный выбор файла, 1 — модель принимает вложения, 2 — не принимает (всё уходит путём)
+    @Volatile private var chatAttach = 0
+    private var chooserAttach = 0
+    private var cameraShot: File? = null
     private val chooser = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
-        fileCb?.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(r.resultCode, r.data)); fileCb = null
+        val cb = fileCb; fileCb = null
+        val shot = cameraShot; cameraShot = null
+        val mode = chooserAttach; chooserAttach = 0
+        if (r.resultCode != RESULT_OK) { cb?.onReceiveValue(null); return@registerForActivityResult }
+        if (shot != null) {
+            cb?.onReceiveValue(if (shot.length() > 0) arrayOf(shotUri(shot)) else null)
+            return@registerForActivityResult
+        }
+        val clip = r.data?.clipData
+        val uris: List<Uri> = if (clip != null) (0 until clip.itemCount).map { clip.getItemAt(it).uri }
+            else listOfNotNull(r.data?.data)
+        if (mode == 0) { cb?.onReceiveValue(uris.toTypedArray().takeIf { it.isNotEmpty() }); return@registerForActivityResult }
+        // маленькое читает страница, большое и непонятное уходит в чат путём — без ограничения размера
+        val (inline, byPath) = uris.partition { fitsInline(it, mode) }
+        cb?.onReceiveValue(inline.toTypedArray().takeIf { it.isNotEmpty() })
+        byPath.forEach { onPathPicked(it) }
+    }
+
+    private fun shotUri(f: File): Uri = androidx.core.content.FileProvider.getUriForFile(this, "$packageName.files", f)
+
+    private fun fitsInline(uri: Uri, mode: Int): Boolean {
+        val mime = contentResolver.getType(uri) ?: ""
+        val size = querySize(uri)
+        val mb = 1024L * 1024
+        return when {
+            size < 0 -> false
+            mime.startsWith("text/") -> size <= 512 * 1024
+            mode != 1 -> false
+            mime == "image/gif" -> size <= 8 * mb
+            mime.startsWith("image/") -> size <= 40 * mb   // крупные фото страница сама ужимает
+            mime == "application/pdf" -> size <= 8 * mb
+            else -> false
+        }
+    }
+
+    private fun cameraIntent(): Intent {
+        val dir = File(cacheDir, "share").apply { mkdirs() }
+        val shot = File(dir, "photo_${System.currentTimeMillis()}.jpg")
+        cameraShot = shot
+        val uri = shotUri(shot)
+        return Intent(android.provider.MediaStore.ACTION_IMAGE_CAPTURE).apply {
+            putExtra(android.provider.MediaStore.EXTRA_OUTPUT, uri)
+            clipData = ClipData.newRawUri("photo", uri)
+            addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
     }
     private var speechRec: SpeechRecognizer? = null
     private var pendingVoiceLang: String = "ru"
@@ -385,8 +435,8 @@ class MainActivity : ComponentActivity() {
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        Net.cleanup(this)
         WindowCompat.setDecorFitsSystemWindows(window, false)
-        window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         window.setFlags(
             android.view.WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED,
             android.view.WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED
@@ -417,7 +467,6 @@ class MainActivity : ComponentActivity() {
         }
         val root = FrameLayout(this).apply {
             setBackgroundColor(bg0)
-            keepScreenOn = true
         }
         rootView = root
         ViewCompat.setOnApplyWindowInsetsListener(root) { v, ins ->
@@ -486,6 +535,12 @@ class MainActivity : ComponentActivity() {
                     }
                     return loader.shouldInterceptRequest(r.url)
                 }
+                override fun onRenderProcessGone(v: WebView, d: android.webkit.RenderProcessGoneDetail): Boolean {
+                    // Система выгрузила движок страницы (обычно из-за памяти): пересоздаём экран вместо вылета.
+                    (v.parent as? android.view.ViewGroup)?.removeView(v)
+                    recreate()
+                    return true
+                }
                 override fun shouldOverrideUrlLoading(v: WebView, r: WebResourceRequest): Boolean {
                     if (!r.isForMainFrame) return false
                     val u = r.url
@@ -497,6 +552,11 @@ class MainActivity : ComponentActivity() {
             webChromeClient = object : WebChromeClient() {
                 override fun onShowFileChooser(w: WebView, cb: ValueCallback<Array<Uri>>, p: FileChooserParams): Boolean {
                     fileCb?.onReceiveValue(null); fileCb = cb
+                    chooserAttach = chatAttach; chatAttach = 0; cameraShot = null
+                    // «Камера» просит снимок: открываем камеру, а не выбор файла
+                    if (p.isCaptureEnabled) {
+                        try { chooser.launch(cameraIntent()); return true } catch (_: Exception) { cameraShot = null }
+                    }
                     val intent = try {
                         val base = p.createIntent()
                         val types = p.acceptTypes
@@ -504,6 +564,7 @@ class MainActivity : ComponentActivity() {
                             base.type = "*/*"
                             base.putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("*/*"))
                         }
+                        if (p.mode == FileChooserParams.MODE_OPEN_MULTIPLE) base.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
                         base
                     } catch (_: Exception) {
                         Intent(Intent.ACTION_GET_CONTENT).apply {
@@ -773,11 +834,34 @@ class MainActivity : ComponentActivity() {
                 }
                 dest.parentFile?.mkdirs()
                 contentResolver.openInputStream(uri)!!.use { i -> dest.outputStream().use { i.copyTo(it) } }
-                emit("picked", JSONObject().put("ok", true).put("file", dest.name).put("kind", kind))
+                val shown = if (kind == "skill") installSkill(dest, raw) else dest.name
+                emit("picked", JSONObject().put("ok", true).put("file", shown).put("kind", kind))
             } catch (e: Exception) {
                 emit("picked", JSONObject().put("ok", false).put("error", e.message ?: "failed"))
             }
         }
+    }
+
+    // opencode находит навык только как skills/<имя>/SKILL.md с name и description в шапке:
+    // одиночный .md, положенный рядом, он молча не видел.
+    private fun installSkill(file: File, raw: String): String {
+        val text = file.readText().removePrefix("\uFEFF")
+        val head = if (text.startsWith("---")) text.indexOf("\n---", 3) else -1
+        val front = if (head > 0) text.substring(3, head) else ""
+        val body = if (head > 0) text.substring(head + 4).trimStart('\n', '\r') else text
+        fun field(k: String) = Regex("(?m)^$k:[ \\t]*(.+)$").find(front)?.groupValues?.get(1)?.trim()?.trim('"', '\'')
+        val base = raw.substringBeforeLast('.').let { if (it.equals("SKILL", true)) field("name") ?: "skill" else it }
+        val slug = base.lowercase().replace(Regex("[^a-z0-9]+"), "-").trim('-')
+            .ifEmpty { "skill-" + (System.currentTimeMillis() % 100000) }
+        val about = field("description")
+            ?: body.lineSequence().map { it.trim().trimStart('#', ' ') }.firstOrNull { it.isNotEmpty() }
+            ?: base
+        val extra = front.lines().filter { it.isNotBlank() && !it.startsWith("name:") && !it.startsWith("description:") }
+        val header = (listOf("name: $slug", "description: " + JSONObject.quote(about.take(300))) + extra).joinToString("\n")
+        val dir = File(file.parentFile, slug).apply { mkdirs() }
+        File(dir, "SKILL.md").writeText("---\n$header\n---\n\n$body")
+        if (file.isFile) file.delete()
+        return slug
     }
 
     // ---------- attach a file by real path (no base64 upload) ----------
@@ -835,10 +919,6 @@ class MainActivity : ComponentActivity() {
             try {
                 val name = queryDisplayName(uri) ?: "file"
                 val size = querySize(uri)
-                if (size > 200L * 1024 * 1024) {
-                    emit("picked_path", JSONObject().put("ok", false).put("error", "File is larger than 200 MB"))
-                    return@thread
-                }
                 val real = resolveDocumentPath(uri)
                 val guest = real?.let { externalGuestPath(it) }
                 if (guest != null && real != null && real.canRead()) {
@@ -847,8 +927,16 @@ class MainActivity : ComponentActivity() {
                     return@thread
                 }
                 val dir = Runtime.hostPath(this, uid(), "/root/attachments").apply { mkdirs() }
+                // ограничения на размер нет, нужно только место на телефоне
+                if (size > 0 && size > dir.usableSpace - 64L * 1024 * 1024) {
+                    emit("picked_path", JSONObject().put("ok", false).put("error", "Не хватает места на телефоне для $name"))
+                    return@thread
+                }
+                if (size > 32L * 1024 * 1024) emit("picked_path", JSONObject().put("ok", true).put("copying", true).put("name", name))
                 val dest = uniqueDest(dir, name)
-                contentResolver.openInputStream(uri)!!.use { i -> dest.outputStream().use { o -> i.copyTo(o) } }
+                try {
+                    contentResolver.openInputStream(uri)!!.use { i -> dest.outputStream().use { o -> i.copyTo(o, 1 shl 16) } }
+                } catch (e: Exception) { dest.delete(); throw e }
                 emit("picked_path", JSONObject().put("ok", true)
                     .put("path", "/root/attachments/${dest.name}")
                     .put("name", dest.name).put("size", dest.length()).put("copied", true))
@@ -1075,16 +1163,24 @@ class MainActivity : ComponentActivity() {
 
         if (baseDir.exists() && baseDir.isDirectory) {
 
-            // Copy web files
-            baseDir.walkTopDown().maxDepth(4).forEach { f ->
+            // Copy web files. Скрытые папки и node_modules не нужны, а общий объём ограничен,
+            // иначе предпросмотр файла из домашней папки копирует всё подряд и приложение зависает.
+            var copied = 0L
+            var count = 0
+            baseDir.walkTopDown()
+                .onEnter { d -> d == baseDir || (!d.name.startsWith(".") && d.name != "node_modules") }
+                .maxDepth(4).forEach { f ->
                 val rel = f.relativeTo(baseDir).path
                 if (rel.isNotEmpty()) {
                     val dest = File(previewDir, rel)
                     if (f.isDirectory) {
                         dest.mkdirs()
-                    } else if (f.isFile && f.length() < 12_000_000) {
+                    } else if (f.isFile && f.length() < 12_000_000 &&
+                        (f == actualTarget || (count < 1500 && copied + f.length() < 80_000_000))) {
                         dest.parentFile?.mkdirs()
                         f.copyTo(dest, true)
+                        copied += f.length()
+                        count++
                     }
                 }
             }
@@ -1099,10 +1195,11 @@ class MainActivity : ComponentActivity() {
             previewDir.listFiles()?.forEach { f ->
                 val isH = f.name.endsWith(".html") || f.name.endsWith(".htm")
                 val isImg = listOf("png", "jpg", "jpeg", "webp", "gif", "svg").any { f.name.endsWith(it, true) }
+                val label = android.text.TextUtils.htmlEncode(f.name)
                 fileListHtml.append("""
                     <div style="display:flex;align-items:center;justify-content:space-between;padding:10px 14px;border-bottom:1px solid #27272a;">
-                        <span style="font-family:monospace;color:#e4e4e7;">${f.name}</span>
-                        ${if (isH) "<a href=\"${f.name}\" style=\"color:#a1a1aa;text-decoration:none;font-weight:600;\">Открыть</a>" else if (isImg) "<a href=\"${f.name}\" style=\"color:#a1a1aa;text-decoration:none;\">Изображение</a>" else "<span style=\"color:#71717a;\">${f.length() / 1024} KB</span>"}
+                        <span style="font-family:monospace;color:#e4e4e7;">$label</span>
+                        ${if (isH) "<a href=\"$label\" style=\"color:#a1a1aa;text-decoration:none;font-weight:600;\">Открыть</a>" else if (isImg) "<a href=\"$label\" style=\"color:#a1a1aa;text-decoration:none;\">Изображение</a>" else "<span style=\"color:#71717a;\">${f.length() / 1024} KB</span>"}
                     </div>
                 """.trimIndent())
             }
@@ -1405,6 +1502,13 @@ class MainActivity : ComponentActivity() {
         // While the voice chat is open, Notifier drops event notifications and chimes entirely
         // (testSound included: JS also uses it as the quota chime, not only as a settings preview).
         @JavascriptInterface fun setVoiceChatActive(active: Boolean) { Notifier.setVoiceChatActive(this@MainActivity, active) }
+        // Экран не гаснет, только пока Лири занята или открыт голосовой чат.
+        @JavascriptInterface fun keepAwake(on: Boolean) {
+            ui.post {
+                val flag = android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
+                if (on) window.addFlags(flag) else window.clearFlags(flag)
+            }
+        }
         @JavascriptInterface fun testSound(kind: String) { Notifier.beep(kind) }
         @JavascriptInterface fun notify(kind: String, title: String, text: String) {
             runOnUiThread {
@@ -1484,7 +1588,7 @@ class MainActivity : ComponentActivity() {
             Net.extRequest(this@MainActivity, id, method, url, headersJson, body) { n, d -> emit(n, d) }
         }
         @JavascriptInterface fun drop(id: String) { Net.drop(this@MainActivity, id) }
-        @JavascriptInterface fun sseStart() { Net.sseStart { n, d -> emit(n, d) } }
+        @JavascriptInterface fun sseStart() { Net.sseStart(this@MainActivity) { n, d -> emit(n, d) } }
         @JavascriptInterface fun sseStop() { Net.sseStop() }
         @JavascriptInterface fun wsOpen(id: String, path: String) { Net.wsOpen(id, path) { n, d -> emit(n, d) } }
         @JavascriptInterface fun wsSend(id: String, text: String) { Net.wsSend(id, text) }
@@ -1514,11 +1618,21 @@ class MainActivity : ComponentActivity() {
             JSONObject().put("ok", true).toString()
         } catch (e: Exception) { JSONObject().put("ok", false).put("err", e.message ?: "failed").toString() }
 
-        @JavascriptInterface fun readLog(): String = try { File(filesDir, "server.log").readText().takeLast(60_000) } catch (_: Exception) { "" }
+        // Только хвост: журнал растёт без ограничений и целиком в память не помещается.
+        @JavascriptInterface fun readLog(): String = try {
+            java.io.RandomAccessFile(File(filesDir, "server.log"), "r").use { f ->
+                val tail = minOf(f.length(), 60_000L).toInt()
+                f.seek(f.length() - tail)
+                String(ByteArray(tail).also { f.readFully(it) }, Charsets.UTF_8)
+            }
+        } catch (_: Exception) { "" }
 
         @JavascriptInterface fun pickFile(kind: String, dir: String) {
             runOnUiThread { pendingKind = kind; pendingDir = dir; picker.launch(arrayOf("*/*")) }
         }
+
+        /** Следующий выбор файла — вложение в чат. */
+        @JavascriptInterface fun attachMode(accepts: Boolean) { chatAttach = if (accepts) 1 else 2 }
 
         @JavascriptInterface fun pickPath() {
             runOnUiThread { pathPicker.launch(arrayOf("*/*")) }
@@ -1701,6 +1815,10 @@ class MainActivity : ComponentActivity() {
             val f = resolveMediaFile(path) ?: error("Media file not found")
             val mime = imageMimeFromExt(f.extension) ?: "image/png"
             return f.readBytes() to mime
+        }
+        if (trimmed.startsWith("https://appassets.androidplatform.net/_blob/", ignoreCase = true)) {
+            val f = File(Net.blobDir(this), trimmed.substringAfterLast('/'))
+            return f.readBytes() to (imageMimeFromExt(f.extension) ?: "image/png")
         }
         if (trimmed.startsWith("http://", ignoreCase = true) || trimmed.startsWith("https://", ignoreCase = true)) {
             val req = okhttp3.Request.Builder().url(trimmed).build()

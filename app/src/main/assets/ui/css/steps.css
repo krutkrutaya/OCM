@@ -1,0 +1,39 @@
+/* ---------- «Что делает Лири»: одни названия, подробности по нажатию ---------- */
+.lc-sheet.al{display:flex;flex-direction:column;overflow:hidden;max-height:min(80%,720px)}
+.lc-sheet.al > *{flex:none}
+.lc-sheet.al > .lc-dbody{flex:0 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain}
+.al-top{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:2px 0 6px}
+.al-top b{flex:1;min-width:0;font-size:18px}
+.al-face{position:relative;width:72px;height:72px;flex:none;border-radius:50%;overflow:hidden;isolation:isolate;background:#fff;box-shadow:0 0 0 1px var(--lc-ln)}
+.al-face img,.al-clip{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.al-clip{opacity:0}.al-clip.on{opacity:1}
+.al-step{min-width:0}
+.al-head{display:flex;align-items:center;gap:12px;width:100%;min-height:44px;border:0;background:none;color:var(--lc-t);text-align:left;font:500 15px var(--lc-font);padding:0;cursor:pointer}
+.al-ic{display:grid;place-items:center;width:18px;flex:none;color:var(--lc-m)}
+.al-ic .ic,.al-ic svg{width:17px;height:17px}
+.al-name{flex:1;min-width:0}
+.al-side{display:flex;align-items:center;font-size:12.5px}
+.al-side .spin{width:12px;height:12px;border-width:2px}
+.al-chev{display:grid;place-items:center;width:14px;flex:none;color:var(--lc-m);opacity:.6;transition:transform .25s var(--lc-ease)}
+.al-chev .ic,.al-chev svg{width:14px;height:14px}
+.al-step.open .al-chev{transform:rotate(90deg)}
+.al-path{font:500 12px/1.5 var(--lc-mono);color:var(--lc-m);word-break:break-all;margin-bottom:6px}
+.al-empty{padding:22px 0;text-align:center;color:var(--lc-m);font-size:14px}
+.al-empty[hidden],.al-stop[hidden]{display:none}
+.al-stop{width:100%;margin-top:10px}
+.stp-err{color:var(--lc-no);font-weight:700}
+.stp-body{margin:0 0 10px;min-width:0;animation:lcRise .25s var(--lc-ease) both}
+.stp-body[hidden]{display:none}
+.stp-body .term-box{margin:0}
+.stp-body .term-cmdtxt{white-space:pre-wrap;word-break:break-word}
+.stp-body .term-out,.stp-body .code-pre{max-height:240px;overflow:auto;margin:0;overscroll-behavior:contain}
+.stp-body .code-pre{padding:10px 12px;border-radius:14px;background:var(--lc-ch);font:500 11.5px/1.55 var(--lc-mono);white-space:pre}
+.stp-body .diff{max-height:260px;overflow:auto;border-radius:14px}
+.stp-md{max-height:300px;overflow:auto;padding:10px 14px;border-radius:14px;background:var(--lc-ch);font-size:13.5px;line-height:1.55;color:var(--lc-m);overscroll-behavior:contain}
+.stp-md > :first-child{margin-top:0}.stp-md > :last-child{margin-bottom:0}
+
+.al-retry{display:flex;flex-direction:column;gap:6px;padding:14px 16px;margin:0 0 10px;border-radius:22px;background:var(--fx-bubble,var(--lc-user))}
+.al-retry[hidden]{display:none}
+.al-retry span{color:var(--lc-m);font-size:13.5px;line-height:1.45}
+.al-retry small{color:var(--lc-m);font-size:12px}
+.al-retry .lc-btn{flex:0 0 auto;height:44px;margin-top:6px;font-size:15px}

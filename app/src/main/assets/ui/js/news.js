@@ -1,10 +1,11 @@
 // Лента новостей: карточки постов. Читают все, публикует, правит и удаляет только администратор.
-// Посты лежат на Cloudflare (cloudflare/news-worker.js); без адреса воркера лента работает локально на телефоне.
+// Посты лежат на сервере Liry (cloudflare/hub); без адреса сервера лента работает локально на телефоне.
 (function(){
 const O=window.OCM,h=O.h;
 let listEl=null,headEl=null,plusBtn=null,emptyShown=false;
 
-O.isAdmin=()=>!!O.store.get('admin',false);
+// Админ — только тот, чей ключ принял сервер. Старый флаг без ключа больше не считается.
+O.isAdmin=()=>!!O.store.get('admin',false)&&!!O.store.get('adminKeyOk',false);
 
 // Профиль пользователя: ник и аватар задаёт админка, по умолчанию — гость.
 O.profile=()=>{
@@ -49,8 +50,13 @@ const MAX_POSTS=50;
 const MAX_BYTES=3.6*1024*1024; // держимся под лимитом localStorage
 // Адрес воркера Cloudflare. Прописывается один раз после развёртывания (см. cloudflare/README), админ может переопределить в настройках.
 const DEFAULT_URL=window.LIRY_HUB||'';
-const cfg=()=>Object.assign({url:'',token:''},O.store.get('news_cfg',{}));
-const base=()=>(cfg().url||DEFAULT_URL).replace(/\/+$/,'');
+// Адрес хаба вводят руками: без схемы fetch уходит относительным путём в само приложение (404),
+// а хвост /v1 (адрес провайдера) или /news даёт PUT /v1/news/<id> — хаб отвечает 404.
+// Нормализуем при чтении, чтобы чинился и уже сохранённый адрес; cfg() — общий источник
+// для ленты и gateway («Общий API» берёт тот же news_cfg.url).
+const normUrl=u=>{u=String(u||'').trim().replace(/\/+$/,'');if(u&&!/^https?:\/\//i.test(u))u='https://'+u;return u.replace(/\/(v1\/news|news|v1)$/i,'')};
+const cfg=()=>{const c=Object.assign({url:'',token:''},O.store.get('news_cfg',{}));c.url=normUrl(c.url);return c};
+const base=()=>cfg().url||normUrl(DEFAULT_URL);
 O.newsCfg={get:cfg,set:v=>{O.store.set('news_cfg',Object.assign(cfg(),v));pullSoon(true)}};
 
 function load(){return O.store.get(NEWS_KEY,[])}
@@ -91,6 +97,7 @@ const when=ts=>{
 };
 const poster=()=>(window.OCM_LIRY_ASSETS&&window.OCM_LIRY_ASSETS.poster)||'';
 
+const linkify=t=>String(t).split(/(https?:\/\/[^\s<>"']*[^\s<>"'.,!?;:)\]])/g).map((x,i)=>i%2?h('a',{href:x,onclick:e=>{e.preventDefault();e.stopPropagation();O.openUrl(x)}},x):x);
 function postCard(p){
   const card=h('div',{class:'news-card','data-id':p.id});
   if(p.img)card.append(h('img',{class:'news-cover',src:p.img,alt:'',loading:'lazy'}));
@@ -106,7 +113,7 @@ function postCard(p){
   }
   card.append(meta,h('div',{class:'news-body'},
     h('h3',{class:'news-title-post'},p.title||O.tr('Untitled','Без заголовка')),
-    p.text?h('div',{class:'news-text'},p.text):null));
+    p.text?h('div',{class:'news-text'},linkify(p.text)):null));
   return card;
 }
 function closeMenus(){O.$$('.news-menu').forEach(m=>{m.classList.add('out');setTimeout(()=>m.remove(),180)})}

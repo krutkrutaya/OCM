@@ -1,6 +1,6 @@
 (function(){
 const O=window.OCM,h=O.h,S=O.S,api=O.api,bus=O.bus;
-let msgsEl,dockEl,popEl,ta,sendBtn,agentChip,modelChip,varChip,attsEl,jumpEl,statusEl,todoEl,revEl,fileIn,nokeyEl,comp,projChip,vcsChip,projTxt,vcsTxt,footerPrompt,chatRoot;
+let msgsEl,dockEl,popEl,ta,sendBtn,agentChip,modelChip,varChip,attsEl,jumpEl,statusEl,todoEl,revEl,fileIn,nokeyEl,comp,projChip,vcsChip,projTxt,vcsTxt,footerPrompt,chatRoot,floatEl,wrapEl;
 const onDevice=()=>S.model&&S.model.providerID==='liry-device';
 const nickPrompt=()=>{const n=O.nick?O.nick():'';return n?'The user\'s name is '+JSON.stringify(n)+'. Address them by this name naturally, especially in greetings and when you finish a task; do not repeat it in every sentence.':''};
 const sendAgent=()=>O.voiceChatActive&&S.agent==='build'&&!onDevice()&&S.agents.some(a=>a.name==='liry-voice')?'liry-voice':onDevice()&&S.agent==='build'&&S.agents.some(a=>a.name==='liry-local')?'liry-local':S.agent;
@@ -47,7 +47,7 @@ O.chatInit=root=>{
   jumpEl=h('button',{id:'jump',class:'hide',onclick:()=>scrollEnd(true)},O.icon('chevD'));
   revEl=h('div',{class:'hide',style:{padding:'0 10px 6px'}});
   todoEl=h('div',{class:'hide',style:{padding:'0 10px 6px'}});
-  dockEl=h('div',{id:'dock'});statusEl=h('div',{class:'status-line hide'});
+  dockEl=h('div',{id:'dock'});statusEl=h('div',{class:'status-line hide'});floatEl=h('div',{class:'status-line float hide'});
   popEl=h('div',{id:'pop',class:'hide'});attsEl=h('div',{class:'atts hide'});
   nokeyEl=h('div',{class:'nokey hide'},h('span',{class:'grow'},O.tr('No models connected.','Модели не подключены.')),h('button',{class:'btn sm',onclick:()=>O.openConnect()},O.icon('key'),O.tr('Connect','Подключить')));
   // Enter отправляет, Shift+Enter — перенос строки (как в десктопных мессенджерах);
@@ -70,18 +70,20 @@ O.chatInit=root=>{
     else m.remove();
   };
   const plusOutside=e=>{if(plusMenu&&!plusMenu.contains(e.target)&&!plusBtn.contains(e.target))closePlus()};
-  const pickFiles=(accept,capture)=>{fileIn.accept=accept;if(capture)fileIn.setAttribute('capture','environment');else fileIn.removeAttribute('capture');fileIn.click()};
+  const pickFiles=(accept,capture,any)=>{
+    const mi=S.model&&O.modelInfo(S.model.providerID,S.model.modelID);
+    const routed=!!(O.native&&O.native.attachMode&&O.native.attachMode(!(mi&&mi.attachment===false)));
+    fileIn.accept=routed&&any?'':accept;if(capture)fileIn.setAttribute('capture','environment');else fileIn.removeAttribute('capture');fileIn.click()};
   const plusBtn=h('button',{class:'attach-btn',title:O.tr('Attach a file','Прикрепить файл'),onclick:()=>{
     if(plusMenu){closePlus();return}
     const md=O.chatModes?O.chatModes():{};
     const row=(icon,label,sub,fn)=>h('button',{class:'plus-row',onclick:()=>{closePlus();fn()}},
       h('span',{class:'plus-ic'},O.icon(icon)),h('span',{class:'plus-txt'},h('b',null,label),sub?h('i',null,sub):null));
     plusMenu=h('div',{class:'plus-menu',role:'menu'},
-      row('camera',O.tr('Camera','Камера'),O.tr('Take a photo','Сделать снимок'),()=>pickFiles('image/*',true)),
-      row('image',O.tr('Photos','Фото'),O.tr('From the gallery','Из галереи'),()=>pickFiles('image/*')),
-      row('video',O.tr('Videos','Видео'),O.tr('From the gallery','Из галереи'),()=>pickFiles('video/*')),
-      row('doc',O.tr('Files','Файлы'),O.tr('Upload to chat: documents and text','Загрузить в чат: документы и текст'),()=>pickFiles('image/*,application/pdf,text/*')),
-      O.native&&O.native.pickPath?row('folder',O.tr('File from phone','Файл с телефона'),O.tr('Adds its path, no upload','Добавляет путь, без загрузки'),()=>O.native.pickPath()):null,
+      O.desktopApp?null:row('camera',O.tr('Camera','Камера'),'',()=>pickFiles('image/*',true)),
+      row('image',O.tr('Photos','Фото'),'',()=>pickFiles('image/*')),
+      O.desktopApp?null:row('video',O.tr('Videos','Видео'),'',()=>pickFiles('video/*')),
+      row('doc',O.tr('Files','Файлы'),'',()=>pickFiles('image/*,application/pdf,text/*',false,true)),
       h('div',{class:'plus-sep'}),
       row('bulb',md.school?O.tr('School mode: on','Режим школы: включён'):O.tr('School mode','Режим школы'),null,()=>O.setChatMode('school',!md.school)),
       row('sparkles',md.viz?O.tr('Visualization: on','Визуализация: включена'):O.tr('Visualization','Режим визуализации'),null,()=>O.setChatMode('viz',!md.viz)),
@@ -117,7 +119,7 @@ O.chatInit=root=>{
   const cbarRight=h('div',{class:'cbar-right'},effortBtn,micBtn,sendBtn);
   const cbarRow=h('div',{class:'cbar-row'},cbarLeft,cbarRight);
   comp=h('div',{id:'composer'},popEl,h('div',{class:'cbox'},nokeyEl,attsEl,ta,cbarRow),fileIn);
-  const wrap=h('div',{class:'chat-msgs-wrap',style:{position:'relative',flex:1,minHeight:0,display:'flex',flexDirection:'column'}},msgsEl,jumpEl);
+  const wrap=h('div',{class:'chat-msgs-wrap',style:{position:'relative',flex:1,minHeight:0,display:'flex',flexDirection:'column'}},msgsEl,jumpEl,floatEl);wrapEl=wrap;
   root.append(wrap,revEl,todoEl,statusEl,dockEl,comp);
   O.markUserStop=()=>{if(S.sid)O.store.set('persistStop.'+S.sid,Date.now())};
   // ---- TPS при наведении на сообщение: появляется справа от времени, как обычный текст ----
@@ -276,6 +278,8 @@ O.chatInit=root=>{
   };
   setInterval(()=>{
     if(!busy()){lastAct=Date.now();clearStuck();return}
+    // ждём человека (разрешение или вопрос) — это не зависание
+    if([...S.perms,...S.questions].some(x=>x.sessionID===S.sid||(O.child(x.sessionID)||{}).parentID===S.sid)){lastAct=Date.now();return}
     if(stuckEl||Date.now()-lastAct<500000)return;
     const sid=S.sid;
     if(wdNudges>=2){
@@ -291,7 +295,7 @@ O.chatInit=root=>{
     setTimeout(()=>{lastAct=Date.now();clearStuck()},6000);
   },5000);
   bus.on('meta',updateChips);bus.on('conn',updateChips);
-  O.on('picked_path',d=>{if(!d)return;if(!d.ok){O.toast(d.error||O.tr('Could not attach file','Не удалось прикрепить файл'),3500);return}O.attachPath(d.path,d.name);O.toast(O.tr('Attached: ','Прикреплено: ')+(d.name||O.basename(d.path)),1800)});
+  O.on('picked_path',d=>{if(!d)return;if(d.copying){O.toast(O.tr('Copying ','Копирую ')+d.name+'…',4000);return}if(!d.ok){O.toast(d.error||O.tr('Could not attach file','Не удалось прикрепить файл'),3500);return}O.attachPath(d.path,d.name);O.toast(O.tr('Attached: ','Прикреплено: ')+(d.name||O.basename(d.path)),1800)});
   bus.on('serror',p=>{if(p&&(!p.sessionID||p.sessionID===S.sid)){const e=p.error;const t=e&&(e.data&&e.data.message||e.name);if(t&&e.name!=='MessageAbortedError'){
     if(/quota|usage.?limit|rate.?limit|limit\s+reached|insufficient|exceeded|credit|balance|funds|\b429\b/i.test(String(t))){
       O.notifyLimit(O.tr('Limit Reached','Лимит исчерпан'),O.tr('Free quota limit reached.','Бесплатные лимиты закончились.'));
@@ -409,7 +413,7 @@ function buildMsg(m){
   msgEls.set(m.info.id,el);syncParts(el,m);metaUpdate(el,m);return el}
 function showPart(m,p){
   if(m.info.role==='user')return(p.type==='text'&&!p.synthetic&&!p.ignored)||p.type==='file'||p.type==='agent';
-  switch(p.type){case'text':case'imagegen':return true;case'reasoning':{if(!S.opts.thinking)return false;const t=p.text||p.reasoning||p.thinking||'';return String(t).trim()!==''||!(p.time&&p.time.end)}case'tool':case'file':case'patch':case'retry':case'compaction':return true}return false}
+  switch(p.type){case'text':case'imagegen':return true;case'tool':case'file':case'patch':case'retry':case'compaction':return true}return false}
 function syncParts(el,m){
   const body=el.firstChild;const keep=new Set();let prev=null;
   for(const p of m.parts){if(!showPart(m,p))continue;keep.add(p.id);
@@ -419,6 +423,8 @@ function syncParts(el,m){
     if(pe.parentNode!==body||want!==pe)body.insertBefore(pe,want);
     fillPart(pe,p,m,fresh);prev=pe}
   for(const c of [...body.children]){if(!c.dataset.pid)continue;if(!keep.has(c.dataset.pid)){partEls.delete(c.dataset.pid);c.remove()}}
+  // команда из терминала оставляет служебное «сообщение пользователя» без текста: пустое облачко не показываем
+  if(m.info.role==='user')el.classList.toggle('msg-empty',!keep.size);
   updateStatusLine(el,m);O.reactPaint&&O.reactPaint(el,m)}
 function fillPart(el,p,m,fresh){
   el._p=p;
@@ -442,7 +448,7 @@ function fillPart(el,p,m,fresh){
       el.append(O.renderMediaCard({rawSrc:mediaSrc,caption:p.description||p.caption||'',filename:fname,userPhoto:m.info.role==='user'}));
     }else if(isImg&&mediaSrc){
       el.append(h('img',{class:'thumb',src:mediaSrc}));
-    }else if(mediaSrc&&O.renderFileCard&&!/^data:/i.test(mediaSrc)&&!/directory/i.test(p.mime||'')&&!mediaSrc.replace(/[?#].*$/,'').endsWith('/')){
+    }else if(mediaSrc&&O.renderFileCard&&!/^data:|\/_blob\//i.test(mediaSrc)&&!/directory/i.test(p.mime||'')&&!mediaSrc.replace(/[?#].*$/,'').endsWith('/')){
       el.append(O.renderFileCard({path:mediaSrc,filename:p.filename||p.name,compact:m.info.role==='user'}));
     }else{
       el.append(h('span',{class:'chip'},O.fileIcon(fname),h('span',null,fname)));
@@ -468,6 +474,23 @@ function countOps(ops){
   }
   return{a,d};
 }
+// Правки по файлам из самих вызовов инструментов: в папке без git ядро свою сводку не считает.
+O.toolDiffs=msgs=>{
+  const by=new Map();
+  for(const m of msgs)for(const p of m.parts||[]){
+    const st=p.type==='tool'&&p.state;if(!st||st.status==='error')continue;
+    const i=st.input||{},md=st.metadata||{},file=i.filePath||i.path||i.file||(md.filediff&&md.filediff.file);
+    if(!file)continue;
+    let patch='',c=null;
+    if(typeof md.diff==='string'&&md.diff){patch=md.diff;c=countDiffLines(patch)}
+    else if(p.tool==='edit'&&i.oldString!=null){const ops=O.diffOps(String(i.oldString),String(i.newString||''));c=countOps(ops);patch=ops.map(o=>o[0]+o[1]).join('\n')}
+    else if(p.tool==='write'&&typeof i.content==='string'){const L=i.content.replace(/\n$/,'').split('\n');c={a:L.length,d:0};patch=L.map(x=>'+'+x).join('\n')}
+    if(!c)continue;
+    const name=O.rel?O.rel(file):file,was=by.get(name)||{file:name,additions:0,deletions:0,patch:''};
+    was.additions+=c.a;was.deletions+=c.d;was.patch=[was.patch,patch].filter(Boolean).join('\n');by.set(name,was);
+  }
+  return[...by.values()];
+};
 function getMsgDiff(m){
   let patchA=0,patchD=0,patchFound=false;
   let toolA=0,toolD=0,toolFound=false;
@@ -598,10 +621,6 @@ function render(el){
   }
   revealAfter(el);
 }
-function renderR(el,b){const p=el._p;const t=p.text||p.reasoning||p.thinking||'';const run=!(p.time&&p.time.end);
-  el.classList.toggle('thinking',run);
-  if(el._d&&el._d.firstChild)el._d.firstChild.textContent=run?O.tr('Thinking…','Думает…'):O.tr('Reasoning','Размышления');
-  if(b._t===t)return;b._t=t;O.mdInto(b,t)}
 function sched(id,fn){if(timers.has(id))return;timers.set(id,setTimeout(()=>{timers.delete(id);fn();if(stick)scrollEnd()},100))}
 
 function metaUpdate(el,m){
@@ -621,8 +640,11 @@ function metaUpdate(el,m){
       let em=(i.error.data&&i.error.data.message)||i.error.name||O.tr('Error','Ошибка');
       if(/quota|usage.?limit|rate.?limit|limit\s+reached|insufficient|exceeded|credit|\b429\b/i.test(String(em))){
         em+='\n\n'+quotaHint();
-        O.notifyLimit(O.tr('Limit Reached','Лимит исчерпан'),O.tr('Free quota limit reached.','Бесплатные лимиты закончились.'));
-        O.showQuotaAccountModal(em);
+        const fresh=Date.now()-((i.time&&(i.time.completed||i.time.created))||0)<120000;
+        if(fresh&&!limitShown.has(i.id)){limitShown.add(i.id);
+          O.notifyLimit(O.tr('Limit Reached','Лимит исчерпан'),O.tr('Free quota limit reached.','Бесплатные лимиты закончились.'));
+          O.showQuotaAccountModal(em);
+        }
       }
       el.firstChild.append(h('div',{class:'errbox'},em));el.classList.remove('msg-empty')}
     else if(i.error)meta.append(h('span',{class:'warn'},O.tr('interrupted','прервано')))}
@@ -715,7 +737,7 @@ function updateStatusLine(el,m){
   if(!info){if(st){clearTimeout(st._tm);st.remove()}}
   else{
     if(!st){st=h('div',{class:'st-line',role:'button',tabindex:0},h('i',{class:'st-dot'}),h('b',{class:'st-t'}),h('span',{class:'st-d'}),h('span',{class:'st-c'}));
-      st.onclick=e=>{e.stopPropagation();const cur=st._m;if(cur&&st._info&&st._info.diff)O.showMessageDiff(cur);else if(O.liryOpenDetails)O.liryOpenDetails()}}
+      st.onclick=e=>{e.stopPropagation();const cur=st._m;if(cur&&st._info&&st._info.diff&&e.target.closest('.diff-stat-val'))O.showMessageDiff(cur);else if(O.liryOpenDetails)O.liryOpenDetails()}}
     st._m={info:lastM.info,parts:turn.msgs.flatMap(x=>x.parts),sessionID:lastM.info.sessionID,id:lastM.info.id};
     st._info=info;st._think=!!info.think;
     const blink=info.live&&st.classList.contains('live')&&S.opts.anim!==false&&st._shown!=null;
@@ -727,7 +749,7 @@ function updateStatusLine(el,m){
   turn.msgs.forEach(x=>{const e=msgEls.get(x.info.id);if(e)markEmpty(e)})}
 // Шаг без видимого содержимого не должен занимать место в ленте.
 function markEmpty(el){
-  const vis=[...el.firstChild.children].some(c=>!c.classList.contains('tool-hidden')&&!c.classList.contains('think'));
+  const vis=[...el.firstChild.children].some(c=>!c.classList.contains('tool-hidden'));
   el.classList.toggle('msg-empty',!vis)}
 function refreshStatusLine(){
   const list=S.sid?O.visibleMsgs(S.sid):[],m=list[list.length-1];
@@ -738,7 +760,18 @@ function reuseUserText(m){
   const raw=msgText(m),mm=PATH_RE.exec(raw);
   const body=mm?raw.slice(0,mm.index).trim():raw;
   if(mm)mm[1].split('\n').map(x=>x.replace(/^- /,'').trim()).filter(Boolean).forEach(pth=>O.attachPath(pth,O.basename(pth)));
+  m.parts.forEach(p=>{if(p.type==='file')reuseFile(p)});
   ta.value=body;onInput();ta.focus();
+}
+// Крупные вложения из истории лежат файлами (см. SlimJson): для повторной отправки читаем их обратно.
+async function reuseFile(p){
+  let url=p.url||'';
+  if(/\/_blob\//.test(url)){
+    try{const b=await(await fetch(url)).blob();
+      url=await new Promise((res,rej)=>{const r=new FileReader();r.onload=()=>res(r.result);r.onerror=rej;r.readAsDataURL(new Blob([b],{type:p.mime||b.type}))})
+    }catch(e){O.toast(O.tr('The attachment is no longer available','Вложение больше недоступно'));return}
+  }
+  if(/^data:/.test(url)&&!atts.some(a=>a.url===url))addAtt(p.mime,p.filename,url,dataSize(url));
 }
 function prevUserMsg(m){
   const list=O.visibleMsgs(S.sid),i=list.findIndex(x=>x.info.id===m.info.id);
@@ -775,7 +808,7 @@ function exportSessionMd(){
     {label:O.tr('Copy Markdown','Скопировать Markdown'),icon:'copy',fn:()=>O.native.copy(out)},
     {label:O.tr('Share file/text','Поделиться файлом/текстом'),icon:'share',fn:()=>{if(O.native&&O.native.share)O.native.share(out);else O.native.copy(out)}}]);
 }
-async function revertTo(m){try{await api('POST','/session/'+S.sid+'/revert',{messageID:m.info.id});if(m.info.role==='user'){ta.value=msgText(m);onInput()}}catch(e){O.toast(e.message)}}
+async function revertTo(m){try{await api('POST','/session/'+S.sid+'/revert',{messageID:m.info.id});if(m.info.role==='user')reuseUserText(m)}catch(e){O.toast(e.message)}}
 async function forkAt(m){try{const s=await api('POST','/session/'+S.sid+'/fork',{messageID:m.info.id});await O.loadSessions();await O.openSession(s.id)}catch(e){O.toast(e.message)}}
 
 // ---- tools ----
@@ -808,7 +841,7 @@ function toolBody(p){const st=p.state||{},i=st.input||{},md=st.metadata||{};
     const box=h('div',{class:'term-box'},
       h('div',{class:'term-cmd'},h('span',{class:'term-prompt'},'$'),h('code',{class:'term-cmdtxt'},i.command||''),
         h('button',{class:'term-copy',title:O.tr('Copy','Копировать'),onclick:e=>{e.stopPropagation();try{O.native.copy(i.command||'');O.toast(O.tr('Copied','Скопировано'),1200)}catch(_){}}},O.icon('copy'))));
-    if(out)box.append(h('pre',{class:'term-out'},out.replace(/\s+$/,'')));
+    if(out)box.append(h('pre',{class:'term-out'},(out.length>20000?'… начало вывода скрыто …\n'+out.slice(-20000):out).replace(/\s+$/,'')));
     if(!run)box.append(h('div',{class:'term-foot'+(bad?' bad':'')},h('span',{class:'term-dot'}),bad?O.tr('Exit code ','Код выхода ')+md.exit:O.tr('Done','Готово')));
     b.append(box);break}
   case'edit':if(typeof md.diff==='string'&&md.diff)b.append(O.unifiedEl(md.diff));else if(i.oldString!=null)b.append(O.diffEl(O.diffOps(String(i.oldString),String(i.newString||'')),2));break;
@@ -841,25 +874,18 @@ function extractToolMedia(p){
   return res;
 }
 function fillTool(el,p){
-  el._p=p;el.textContent='';
+  el._p=p;
+  // команды и действия в ленте не показываются: они живут в окне «Что делает Лири»; здесь только картинки из них
   const media=extractToolMedia(p);
-  if(!media.length){el.className='part tool-hidden';return}
-  el.className='part tool-media';
-  const box=h('div',{class:'tool-media-box'});
-  media.forEach(it=>box.append(O.renderMediaCard({rawSrc:it.rawSrc,filename:it.filename,caption:it.caption,compact:true})));
-  el.append(box)}
-function fillToolLegacy(el,p){const st=p.state||{},m=toolMeta(p),isOpen=S.opts.details&&open.has(p.id);
-  el.className='part tool '+(st.status||'pending')+(isOpen?' open':'');el.textContent='';el._p=p;
-  const stat=st.status==='running'||st.status==='pending'?h('span',{class:'spin'}):st.status==='error'?O.icon('alert','err'):O.icon('check','ok');
-  el.append(h('button',{class:'tool-h',onclick:()=>{if(!S.opts.details)return;el._auto=2;open.has(p.id)?open.delete(p.id):open.add(p.id);fillTool(el,el._p)}},
-    O.icon(m.ic),h('span',{class:'t'},m.t),h('span',{class:'sub grow'},m.s||''),stat,S.opts.details?O.icon('chevR','chev'):null));
-  const media=extractToolMedia(p);
-  if(media.length&&O.renderMediaCard){
-    const box=h('div',{style:{marginTop:'8px',display:'flex',flexDirection:'column',gap:'8px'}});
-    media.forEach(it=>box.append(O.renderMediaCard({rawSrc:it.rawSrc,filename:it.filename,caption:it.caption,compact:true})));
-    el.append(box);
-  }
-  if(isOpen)el.append(h('div',{class:'tool-b'},toolBody(p)))}
+  if(!media.length){el.className='part tool-hidden';el.textContent='';el._media=null;return}
+  el.className='part';
+  if(media.length){el.classList.add('tool-media');
+    const key=media.map(m=>m.rawSrc).join('|');
+    if(!el._media||el._media._key!==key||!el._media.isConnected){el._media&&el._media.remove();
+      const box=h('div',{class:'tool-media-box'});box._key=key;
+      media.forEach(it=>box.append(O.renderMediaCard({rawSrc:it.rawSrc,filename:it.filename,caption:it.caption,compact:true})));
+      el._media=box;el.append(box)}}}
+O.toolBody=toolBody;
 async function openChild(sid){try{if(!O.child(sid)){const s=await api('GET','/session/'+sid);(S.childSessions=S.childSessions||{})[sid]=s}}catch{}trail.push(S.sid);await O.openSession(sid);bus.emit('session')}
 
 // ---- banners / dock ----
@@ -888,11 +914,12 @@ function renderStatus(){const s=S.status[S.sid];
   const retry=!!s&&s.type==='retry';
   chatRoot&&chatRoot.classList.toggle('is-retry',retry);   // пока повторяем, строку «Думаю» не дублируем
   statusEl.classList.toggle('is-card',retry);
-  if(!s||s.type==='idle'||(!retry&&said)){statusEl.classList.add('hide');statusEl.textContent='';statusEl._k='';return}
-  statusEl.classList.remove('hide');
-  const key=retry?'r'+s.attempt+'|'+(s.message||''):'typing';
+  const typing=!!s&&s.type!=='idle'&&!retry&&!said;
+  typingFloat(typing);
+  statusEl.classList.toggle('hide',!retry);
+  if(!retry){statusEl.textContent='';statusEl._k=typing?'typing':'';return}
+  const key='r'+s.attempt+'|'+(s.message||'');
   if(statusEl._k===key)return;statusEl._k=key;statusEl.textContent='';
-  if(!retry){statusEl.append(typingBubble());return}
   const why=O.humanError(s.message),sid=S.sid;
   statusEl.append(h('div',{class:'retry-card'},
     h('div',{class:'rc-head'},h('span',{class:'rc-ic'},O.icon('alert')),h('div',{class:'rc-t'},h('b',null,why.title),h('span',null,why.detail))),
@@ -1005,7 +1032,6 @@ O.showQuotaAccountModal=msg=>{
   if(quotaModalOpen)return;
   quotaModalOpen=true;
   const content=h('div',{class:'quota-compact'},
-    h('div',{class:'quota-compact-badge'},O.icon('zap'),h('span',null,O.tr('Quota limit','Лимит квоты'))),
     h('p',{class:'mut',style:{fontSize:'12.5px',lineHeight:'1.45',margin:'0 0 12px',textAlign:'center'}},
       O.tr('Pick another model or add your own API key.','Выберите другую модель или добавьте свой API-ключ.')
     ),
@@ -1314,7 +1340,7 @@ function onInput(){autosize();updateSend();const v=ta.value,pos=ta.selectionStar
   hidePop()}
 O.subagents=()=>(S.agents||[]).filter(a=>a.mode==='subagent'||a.mode==='all');
 function insertMention(tok,part,from,to){ta.value=ta.value.slice(0,from)+tok+' '+ta.value.slice(to);const p=from+tok.length+1;ta.setSelectionRange(p,p);mentions.push({tok,part});hidePop();ta.focus();onInput()}
-O.addMention=(path,isDir)=>{const rel=O.rel(path);const tok='@'+rel;const abs=path.startsWith('/')?path:S.dir+'/'+path;
+O.addMention=(path,isDir)=>{const rel=O.rel(path);const tok='@'+rel;const abs=O.isAbs(path)?path:S.dir+'/'+path;
   ta.value=(ta.value?ta.value+' ':'')+tok+' ';mentions.push({tok,part:{type:'file',mime:isDir?'application/x-directory':'text/plain',url:'file://'+abs,filename:O.basename(path),source:{type:'file',path:abs,text:{value:tok,start:0,end:0}}}});O.setTab('chat');ta.focus();onInput()};
 const PATH_HEAD=window.LiryDesktop?'Attached files (paths on this device, content not included):':'Attached files (paths on the phone, content not included):';
 const PATH_RE=/\n*Attached files \((?:paths on the phone|paths on this device)[^)]*\):\n((?:- [^\n]+\n?)+)/;
@@ -1417,10 +1443,23 @@ function renderAtts(){
   updateSend()}
 
 // «Лири печатает»: маленькое сообщение с тремя прыгающими точками, пропадает, когда начинается текст
-const typingBubble=()=>h('span',{class:'typing',role:'status','aria-label':O.tr('Liry is typing','Лири печатает')},h('i'),h('i'),h('i'));
+// тихая строчка вместо пузыря: бегущий блик по слову, по нажатию открывается «Что делает Лири»
+const typingBubble=()=>h('button',{type:'button',class:'typing','aria-label':O.tr('Liry is working. Show details','Лири работает. Показать подробности'),
+  onclick:()=>O.liryOpenDetails&&O.liryOpenDetails()},h('span',{class:'ty-dots','aria-hidden':'true'},h('i'),h('i'),h('i')),h('span',{class:'ty-word',role:'status'},O.tr('Working','Работает')));
+// «Работает» висит поверх ленты в своём маленьком облачке: отдельной строкой она отрезала бы чёрным весь низ экрана.
+function typingFloat(on){
+  if(floatEl.classList.contains('hide')!==on)return;
+  const was=stick;
+  floatEl.classList.toggle('hide',!on);floatEl.textContent='';if(on)floatEl.append(typingBubble());
+  wrapEl.classList.toggle('typing-on',on);
+  if(was)scrollEnd();
+}
 let pending=null,pendingEl=null;
 function hidePending(){if(pendingEl){pendingEl.remove();pendingEl=null}}
 function showPending(){hidePending();pendingEl=h('div',{class:'status-line pending-line'},typingBubble());msgsEl.append(pendingEl);scrollEnd(true)}
+// черновик, вложения и упоминания переживают отправку «со стороны»: всё, что onSend берёт из поля, он берёт до первого await
+function keepingDraft(run){const draft=ta.value,a=atts,p=pathAtts,m=mentions;atts=[];pathAtts=[];mentions=[];
+  try{run()}finally{ta.value=draft;atts=a;pathAtts=p;mentions=m;renderAtts();onInput()}}
 async function onSend(opts){
   if(S.sid&&!O.voiceChatActive)O.store.set('persistStop.'+S.sid,false);
   const voice=Boolean(opts&&opts.voice);
@@ -1440,7 +1479,7 @@ async function onSend(opts){
   if(busy()&&!ta.value.trim()&&!atts.length&&!pathAtts.length){O.markUserStop();try{await api('POST','/session/'+S.sid+'/abort',{})}catch(e){O.toast(e.message)}return false}
   const text=ta.value.trim();if(!text&&!atts.length&&!pathAtts.length)return false;
   const cm=voice?null:/^\/(\S+)(?:\s+([\s\S]*))?$/.exec(text);
-  if(cm){const b=BUILTINS.find(x=>x.n===cm[1]);if(b){clear();b.run(cm[2]);return}
+  if(cm){const b=BUILTINS.find(x=>x.n===cm[1]);if(b){ta.value='';autosize();hidePop();updateSend();b.run(cm[2]);return}
     const sc=(S.commands||[]).find(c=>c.name===cm[1]);
     if(sc){if(!S.model)return O.openConnect();clear();try{const sid=await sess();api('POST','/session/'+sid+'/command',{command:sc.name,arguments:cm[2]||'',agent:S.agent,model:modelStr()},{timeout:3600000}).catch(e=>O.toast(e.message))}catch(e){O.toast(e.message)}return}}
 
@@ -1468,11 +1507,11 @@ async function onSend(opts){
   }catch(_){}
   let sendText=pathAtts.length?(text?text+'\n\n':'')+PATH_HEAD+'\n'+pathAtts.map(a=>'- '+a.path).join('\n'):text;
   if(!voice&&sendText&&O.takeQuote)sendText=O.takeQuote(sendText);   // ответ с цитатой
-  const savedPaths=pathAtts.slice();
+  const savedPaths=pathAtts.slice(),savedFiles=atts.slice();
   if(sendText)parts.push({type:'text',text:sendText});
   mentions.filter(m=>text.includes(m.tok)).forEach(m=>{const p=JSON.parse(JSON.stringify(m.part));if(p.source&&p.source.text){p.source.text.start=sendText.indexOf(m.tok);p.source.text.end=p.source.text.start+m.tok.length}parts.push(p)});
   atts.forEach(a=>parts.push(a));
-  const mid=O.mid();clear();if(!voice)bus.emit('send');
+  const mid=O.mid();clear();if(!voice&&!quick)bus.emit('send');
   if(!S.sid){
     const info={id:mid,sessionID:'',role:'user',time:{created:Date.now()},agent:S.agent,model:S.model};
     pending={info,local:true,parts:parts.map((p,i)=>Object.assign({id:'prt_local'+i,sessionID:'',messageID:mid},p))};
@@ -1494,7 +1533,7 @@ async function onSend(opts){
     }else{
       O.toast(e.message,4000);
     }
-    if(!voice){ta.value=text;pathAtts=savedPaths;renderAtts();onInput()}
+    if(!voice&&!quick){ta.value=text;pathAtts=savedPaths;atts=savedFiles;renderAtts();onInput()}
     return false;
   }}
 // Картинка: свой запрос и своя карточка, модель и variant пользователя не трогаются.

@@ -102,11 +102,13 @@ html:root[data-theme] #toast{background:#1c1c1f !important;color:#fff !important
 html:root[data-theme="opencode"] #toast{background:#2e2e33 !important;color:#fff !important}
 
 /* ---------- боковое меню во всю высоту, чат отъезжает вправо ---------- */
-html:root[data-theme] .sheet.drawer{left:0 !important;top:0 !important;bottom:0 !important;height:auto !important;max-height:none !important;width:min(330px,80vw) !important;border-radius:0 !important;background:var(--bg) !important;box-shadow:none !important}
+html:root[data-theme] .sheet.drawer{left:0 !important;top:0 !important;bottom:0 !important;height:auto !important;max-height:none !important;width:min(330px,80vw) !important;border-radius:0 34px 34px 0 !important;overflow:hidden;background:var(--bg) !important;box-shadow:none !important}
 html:root[data-theme] .sheet.drawer .sh-b{padding:calc(var(--sai-t) + 14px) 0 0 !important;overflow:hidden;display:flex;flex-direction:column;height:100%;box-sizing:border-box}
 html:root[data-theme] .sheet.drawer :is(.sh-h,.sh-grab){display:none !important}
-html:root[data-theme] #app{transition:transform .22s cubic-bezier(.2,.8,.25,1),border-radius .22s}
-html:root[data-theme] #app.pushed{transform:translateX(min(330px,80vw));border-radius:36px;overflow:hidden;box-shadow:0 0 0 1px var(--lc-ln)}
+html:root[data-theme] #app{transition:transform .22s cubic-bezier(.2,.8,.25,1)}
+/* за скруглёнными углами меню виден фон главного экрана */
+html:root[data-theme]:has(#app.pushed),html:root[data-theme]:has(#app.pushed) body{background:var(--bg) !important}
+html:root[data-theme] #app.pushed{transform:translateX(min(330px,80vw));border-radius:0;overflow:hidden}
 html:root[data-theme] .sh-root:has(.sheet.drawer) .sh-bg,html:root[data-theme] .sh-root:has(.sheet.drawer) .sh-back-bg{background:transparent !important}
 .lcd{display:flex;flex-direction:column;height:100%;min-height:0}
 .lcd-scroll{flex:1;min-height:0;overflow-y:auto;padding:0 12px 16px;overscroll-behavior:contain}
@@ -280,9 +282,6 @@ html:root[data-theme] .msg.user .m-body[data-time]::after{text-align:right;margi
 html:root[data-theme] .msg.assistant:has(+ .msg.assistant) .m-body::after{display:none}
 html:root[data-theme] .status-line{display:flex;align-items:center;gap:10px;padding:2px 16px 8px;color:var(--lc-m);font:500 13px var(--lc-font);background:transparent}
 html:root[data-theme] .status-line.hide{display:none}
-.typing{display:inline-flex;align-items:center;gap:4px;background:var(--fx-bubble);border-radius:999px;padding:11px 14px}
-.typing i{width:7px;height:7px;border-radius:50%;background:var(--lc-m);animation:typing 1.1s ease-in-out infinite}
-.typing i:nth-child(2){animation-delay:.15s}.typing i:nth-child(3){animation-delay:.3s}
 @keyframes typing{0%,60%,100%{transform:translateY(0);opacity:.45}30%{transform:translateY(-5px);opacity:1}}
 
 /* ---------- тема по умолчанию: только серое, белое, чёрное (цвет — в подсчёте строк и ошибках) ---------- */
@@ -365,6 +364,12 @@ html:root[data-theme] .msg .p-text :not(pre)>code.long{display:block;margin:5px 
 html:root[data-theme] #composer{position:relative}
 html:root[data-theme] .plus-menu{position:absolute;left:12px;bottom:calc(100% + 10px);z-index:90;max-height:calc(100dvh - 170px);overflow:auto;width:min(320px,calc(100vw - 24px));box-sizing:border-box;padding:8px;border-radius:24px;background:var(--lc-panel);border:1px solid var(--lc-ln);box-shadow:0 18px 44px rgba(0,0,0,.18);opacity:0;transform:translateY(10px) scale(.96);transform-origin:bottom left;transition:opacity .18s ease,transform .22s cubic-bezier(.2,1.4,.4,1)}
 html:root[data-theme] .plus-menu.on{opacity:1;transform:none}
+html:root[data-theme] .lc-theme{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px}
+html:root[data-theme] .lc-theme small{flex-basis:100%}
+/* одиночный переключатель на главной настроек выровнен как остальные строки */
+html:root[data-theme] .lcs-grp>.settings-row{padding-left:0;padding-right:0;margin:0;background:transparent;border:0;box-shadow:none}
+/* открытое меню «+» лежит выше круга Лири и верхних кнопок */
+html:root[data-theme] #composer.plus-open{z-index:60}
 html:root[data-theme] .plus-row{display:flex;align-items:center;gap:12px;width:100%;box-sizing:border-box;padding:7px 10px;border:0;border-radius:16px;background:transparent;color:var(--lc-t);text-align:left;font-family:var(--lc-font)}
 html:root[data-theme] .plus-row:active{background:var(--lc-cd)}
 html:root[data-theme] .plus-ic{width:36px;height:36px;flex:none;display:grid;place-items:center;border-radius:50%;background:var(--lc-cd);color:var(--lc-t)}
@@ -375,11 +380,15 @@ html:root[data-theme] .plus-txt i{font-style:normal;font-size:12.5px;color:var(-
 html:root[data-theme] .plus-sep{height:1px;margin:6px 10px;background:var(--lc-ln)}
 
 /* Photo preview: единый стиль приложения, плотные поверхности, обе темы */
-html:root[data-theme] .ocm-lightbox{background:var(--lc-bg)}
-html:root[data-theme] .ocm-lb-top{gap:10px;padding:12px 14px;border-bottom:1px solid var(--lc-ln);background:var(--lc-panel);color:var(--lc-t)}
-html:root[data-theme] .ocm-lb-top .ibtn{width:40px;height:40px;flex:none;display:grid;place-items:center;border:0;border-radius:50%;background:var(--lc-cd);color:var(--lc-t)}
-html:root[data-theme] .ocm-lb-top .ibtn:active{transform:scale(.92)}
-html:root[data-theme] .ocm-lb-ttl b{font-size:16px;font-weight:650;color:var(--lc-t)}
-html:root[data-theme] .ocm-lb-ttl span{font-size:12.5px;color:var(--lc-m)}
-html:root[data-theme] .ocm-lb-stage{padding:18px;background:var(--lc-bg)}
-html:root[data-theme] .ocm-lb-img{border-radius:22px;box-shadow:0 18px 44px rgba(0,0,0,.16)}
+.news-text a{color:var(--lc-t);text-decoration:underline;word-break:break-all}
+/* мелкие кривости: перенос подписи в переключателе, цвет ползунков под тему */
+html:root[data-theme] .lc-choice button{white-space:nowrap}
+html:root[data-theme] input[type=range]{accent-color:var(--lc-t)}
+/* список приложений: значок и название в одну строку по центру */
+html:root[data-theme] .app-chooser-list .dock-opt-row{display:flex;align-items:center;gap:12px;text-align:left}
+html:root[data-theme] .app-chooser-list .settings-row-icon{flex:none;margin:0}
+/* свой провайдер: длинное название переключателя переносится, ключ не прячется под «Показать» */
+html:root[data-theme] .api-sheet-wrap .settings-row-text b{white-space:normal}
+html:root[data-theme] .api-sheet-wrap .api-native-ctrl{display:flex;align-items:center;gap:8px}
+html:root[data-theme] .api-sheet-wrap .api-native-ctrl>:is(input,textarea){flex:1;min-width:0}
+html:root[data-theme] .api-sheet-wrap .api-native-ctrl>.btn{position:static;transform:none;flex:none}

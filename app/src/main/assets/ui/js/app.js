@@ -17,6 +17,7 @@ const NAV=[
 
 function build(){
   if(built)return;built=true;
+  if(O.desktop){T=O.desktop.build();wireShell();return}
   const app=O.$('#app');
 
   // Шапка: стеклянные капсулы — меню слева, Лира по центру (liry.js), голос+ещё справа.
@@ -70,6 +71,10 @@ function build(){
   O.termInit(SP.term);
   O.changesInit(SP.changes);
 
+  wireShell();
+}
+
+function wireShell(){
   addEventListener('resize',O.debounce(layout,100));
   ['open','session','sessions','status','msg','vcs','dir','meta','diff'].forEach(e=>bus.on(e,O.debounce(updateTop,120)));
   bus.on('conn',updateBanner);
@@ -109,6 +114,7 @@ function syncTabs(){
 }
 
 function layout(){
+  if(O.desktop){O.desktop.show(tab);return}
   const app=O.$('#app');
   const w=wide();
   app.dataset.mode=w?'wide':'narrow';
@@ -167,7 +173,7 @@ O.openTokensModal=()=>{
       h('div',{class:'settings-row-icon'},O.icon('cpu')),
       h('div',{class:'settings-row-text'},
         h('b',null,O.tr('Total Tokens in Session','Всего токенов в сессии')),
-        h('span',null,tok.total.toLocaleString()+' ('+O.fmtK(tok.total)+')'))),
+        h('span',null,tok.total.toLocaleString('ru-RU')))),
     h('div',{class:'settings-row'},
       h('div',{class:'settings-row-icon blue'},O.icon('down')),
       h('div',{class:'settings-row-text'},
@@ -258,7 +264,7 @@ O.enter=async opt=>{
   updateTop();
   refreshStatus();
   O.iconsReady.then(()=>{O.refreshFiles(false)});
-  if(!O.store.get("desktopSeen"))O.desktopTeaser();
+  if(!O.desktopApp&&!O.store.get("desktopSeen"))O.desktopTeaser();
   O.refreshShared();
 };
 

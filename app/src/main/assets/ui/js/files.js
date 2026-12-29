@@ -3,7 +3,13 @@ const O=window.OCM,h=O.h,S=O.S,api=O.api,bus=O.bus;
 let treeEl,titleEl,exp=new Set(),cache=new Map(),gst={},filterQuery='';
 const sortN=a=>a.sort((x,y)=>(x.type===y.type?0:x.type==='directory'?-1:1)||x.name.localeCompare(y.name));
 const absOf=n=>n.absolute||(S.dir+'/'+n.path);
-const PRESET_DIRS=[
+const DK=window.LiryDesktop;
+const PRESET_DIRS=DK?[
+  {label:'Мои проекты',icon:'folder',path:DK.projects},
+  {label:'Загрузки',icon:'download',path:DK.home+'/Downloads'},
+  {label:'Документы',icon:'document',path:DK.home+'/Documents'},
+  {label:'Домашняя',icon:'folder',path:DK.home}
+]:[
   {label:'Загрузки',icon:'download',path:'/storage/emulated/0/Download'},
   {label:'Документы',icon:'document',path:'/storage/emulated/0/Documents'},
   {label:'Галерея',icon:'image',path:'/storage/emulated/0/DCIM'},
@@ -16,8 +22,8 @@ O.filesInit=root=>{
   treeEl=h('div',{id:'tree',class:'modern-tree'});
   const searchInp=h('input',{class:'files-search-inp',placeholder:O.tr('Search in project…','Поиск в проекте...'),oninput:e=>{filterQuery=e.target.value.toLowerCase().trim();draw()}});
   const searchWrap=h('div',{class:'files-search-wrap hide'},O.icon('search'),searchInp,
-    h('button',{class:'ibtn s',style:{marginLeft:'auto'},onclick:()=>{searchInp.value='';filterQuery='';draw()}},O.icon('x')));
-  const toggleSearch=()=>{searchWrap.classList.toggle('hide');if(!searchWrap.classList.contains('hide'))setTimeout(()=>searchInp.focus(),50);else{searchInp.value='';filterQuery='';draw()}};
+    h('button',{class:'ibtn s',style:{marginLeft:'auto'},onclick:()=>{searchInp.value='';filterQuery='';search()}},O.icon('x')));
+  const toggleSearch=()=>{searchWrap.classList.toggle('hide');if(!searchWrap.classList.contains('hide'))setTimeout(()=>searchInp.focus(),50);else{searchInp.value='';filterQuery='';search()}};
 
   const pathInp=h('input',{
     class:'files-path-inp mono',
@@ -45,10 +51,13 @@ O.filesInit=root=>{
 
   const applyPath=async p=>{
     let target=String(p||'').trim();
-    if(!target)target='/root';
-    if(target.startsWith('~/'))target='/root/'+target.slice(2);
-    target=target.replace(/\/+$/,'');
-    if(!target.startsWith('/'))target='/'+target;
+    const home=DK?DK.home:'/root';
+    if(!target)target=home;
+    if(target.startsWith('~/'))target=home+'/'+target.slice(2);
+    target=target.replace(/[\\/]+$/,'')||'/';
+    if(!O.isAbs(target))target='/'+target;
+    const probe=O.native.ls&&O.native.ls(target);
+    if(probe&&probe.ok===false){O.toast('Нет такой папки: '+target,3000);return}
     try{
       await O.setDir(target);
       syncPathUi();
@@ -88,13 +97,11 @@ const skipJunk=(p,n)=>p==='.'&&n.type==='directory'&&JUNK_DIRS.has(n.name);
 function draw(){
   const fr=document.createDocumentFragment();
   if(filterQuery){
-    const matches=[];
-    const searchWalk=p=>{(cache.get(p)||[]).forEach(n=>{
-      if(skipJunk(p,n))return;
+    let matches=found;
+    if(!matches){matches=[];const searchWalk=p=>{(cache.get(p)||[]).forEach(n=>{
       if(n.name.toLowerCase().includes(filterQuery))matches.push(n);
       if(n.type==='directory')searchWalk(n.path);
-    })};
-    searchWalk('.');
+    })};searchWalk('.')}
     if(!matches.length){
       fr.append(h('div',{class:'mut',style:{padding:'24px',textAlign:'center'}},O.tr('Nothing found for "','Ничего не найдено по запросу "')+filterQuery+'"'));
     }else{
@@ -109,10 +116,7 @@ function draw(){
           isHtml?h('button',{class:'ibtn s file-preview-quick-btn',title:O.tr('Web preview','Веб-предпросмотр'),onclick:e=>{e.stopPropagation();O.openPreview(absOf(n))}},O.icon('globe')):null,
           st?h('span',{class:'s'},st==='added'?'A':st==='deleted'?'D':'M'):null
         );
-        let lp=null,fired=false;
-        row.addEventListener('pointerdown',()=>{fired=false;lp=setTimeout(()=>{fired=true;nodeActions(n)},480)});
-        ['pointerup','pointerleave','pointermove','pointercancel'].forEach(ev=>row.addEventListener(ev,()=>clearTimeout(lp)));
-        row.addEventListener('click',async()=>{if(fired)return;if(isDir){filterQuery='';draw()}else O.openFile(n)});
+        press(row,n,()=>{if(isDir)nodeActions(n);else O.openFile(n)});
         fr.append(row);
       });
     }
@@ -129,14 +133,24 @@ function draw(){
       h('span',{class:'nm grow'},n.name),
       isHtml?h('button',{class:'ibtn s file-preview-quick-btn',title:O.tr('Web preview','Веб-предпросмотр'),onclick:e=>{e.stopPropagation();O.openPreview(absOf(n))}},O.icon('globe')):null,
       st?h('span',{class:'s'},st==='added'?'A':st==='deleted'?'D':'M'):null);
-    let lp=null,fired=false;
-    row.addEventListener('pointerdown',()=>{fired=false;lp=setTimeout(()=>{fired=true;nodeActions(n)},480)});
-    ['pointerup','pointerleave','pointermove','pointercancel'].forEach(ev=>row.addEventListener(ev,()=>clearTimeout(lp)));
-    row.addEventListener('click',async()=>{if(fired)return;
+    press(row,n,async()=>{
       if(isDir){if(exp.has(n.path))exp.delete(n.path);else{exp.add(n.path);if(!cache.has(n.path))await list(n.path)}draw()}else O.openFile(n)});
     fr.append(row);if(isOpen)walk(n.path,depth+1)})};
   walk('.',0);treeEl.textContent='';treeEl.append(fr);
   if(!treeEl.firstChild)treeEl.append(h('div',{class:'mut',style:{padding:'24px',textAlign:'center'}},'Файлов пока нет'))}
+// нажатие — открыть, удержание — меню; мелкая дрожь пальца удержание не отменяет
+function press(row,n,tap){let lp=null,fired=false,x=0,y=0;const stop=()=>clearTimeout(lp);
+  row.addEventListener('pointerdown',e=>{fired=false;x=e.clientX;y=e.clientY;stop();lp=setTimeout(()=>{fired=true;nodeActions(n)},480)});
+  row.addEventListener('pointermove',e=>{if(Math.abs(e.clientX-x)>10||Math.abs(e.clientY-y)>10)stop()});
+  ['pointerup','pointerleave','pointercancel'].forEach(ev=>row.addEventListener(ev,stop));
+  row.addEventListener('contextmenu',e=>e.preventDefault());
+  row.addEventListener('click',()=>{if(!fired)tap()})}
+// поиск по всему проекту: раньше находились только файлы из уже открытых папок
+let searchT=0,searchSeq=0,found=null;
+function search(){clearTimeout(searchT);const q=filterQuery,seq=++searchSeq;found=null;draw();if(!q)return;
+  searchT=setTimeout(async()=>{try{const r=await api('GET','/find/file?query='+encodeURIComponent(q)+'&limit=80');
+    if(seq!==searchSeq)return;found=(r||[]).map(p=>{const dir=p.endsWith('/'),path=p.replace(/\/$/,'');return{path,name:O.basename(path),type:dir?'directory':'file'}})}catch(e){}
+    if(seq===searchSeq)draw()},220)}
 function nodeActions(n){const isDir=n.type==='directory',abs=absOf(n);
   const isHtml=!isDir&&(n.name.endsWith('.html')||n.name.endsWith('.htm'));
   O.actions(n.name,[
@@ -223,20 +237,27 @@ function newEntryName(kind){
 }
 
 // ---- viewer / editor ----
-O.openFile=async n=>{const rel=typeof n==='string'?n:n.path,abs=typeof n==='string'?(n.startsWith('/')?n:S.dir+'/'+n):absOf(n);
-  const body=h('div',{style:{display:'flex',flexDirection:'column',height:'100%',margin:'-10px -12px -16px'}},h('div',{class:'mut',style:{padding:'20px'}},O.tr('Loading...','Загрузка...')));
-  let text=null,editing=false,img=null;
+O.openFile=async n=>{const rel=typeof n==='string'?n:n.path,abs=typeof n==='string'?(O.isAbs(n)?n:S.dir+'/'+n):absOf(n);
+  const body=h('div',{style:{display:'flex',flexDirection:'column',height:'100%',margin:'-10px -12px -16px'}},h('div',{class:'mut',style:{padding:'20px'}},'Загрузка...'));
+  let text=null,editing=false,img=null,area=null,drop=false;
   const actions=h('span',{style:{display:'flex'}});
-  const s=O.sheet(O.basename(abs),body,{full:true,actions});
-  const paint=()=>{body.textContent='';actions.textContent='';
-    if(text==null){body.append(img?h('div',{style:{padding:'12px',overflow:'auto'}},h('img',{src:img,style:{maxWidth:'100%'}})):h('div',{class:'mut',style:{padding:'20px'}},O.tr('Binary file — cannot be displayed','Бинарный файл — не отображается')));return}
+  const dirty=()=>editing&&area&&area.value!==text;
+  const s=O.sheet(O.basename(abs),body,{full:true,actions,guard:sheet=>{
+    if(drop||!dirty())return true;
+    O.confirm('Выйти без сохранения?','Изменения в файле пропадут.','Выйти',true).then(ok=>{if(ok){drop=true;sheet.close()}});
+    return false}});
+  const save=()=>{const r=O.native.writeText(abs,area.value);
+    if(r.ok){text=area.value;editing=false;O.toast('Сохранено',1200);paint();O.refreshFiles(false)}else O.toast(r.err||'Не удалось сохранить')};
+  const stopEdit=async()=>{if(dirty()&&!await O.confirm('Отменить правки?','Изменения в файле пропадут.','Отменить',true))return;editing=false;paint()};
+  const paint=()=>{body.textContent='';actions.textContent='';area=null;
+    if(text==null){body.append(img?h('div',{style:{padding:'12px',overflow:'auto'}},h('img',{src:img,style:{maxWidth:'100%'}})):h('div',{class:'mut',style:{padding:'20px'}},'Бинарный файл — не отображается'));return}
     const isHtml=abs.endsWith('.html')||abs.endsWith('.htm');
     if(isHtml){
       actions.append(h('button',{class:'ibtn',title:O.tr('Web preview','Веб-предпросмотр'),onclick:()=>O.openPreview(abs)},O.icon('globe')));
     }
-    actions.append(h('button',{class:'ibtn',onclick:()=>O.addMention(abs,false)||s.close()},O.icon('at')),h('button',{class:'ibtn',onclick:()=>O.native.copy(text)},O.icon('copy')),
-      h('button',{class:'ibtn',onclick:()=>{editing=!editing;paint()}},O.icon(editing?'check':'edit')));
-    if(editing){const ta=h('textarea',{class:'editor',spellcheck:'false'});ta.value=text;body.append(ta,h('div',{class:'cmdline'},h('button',{class:'btn grow',onclick:()=>{editing=false;paint()}},O.tr('Cancel','Отмена')),h('button',{class:'btn pri grow',onclick:()=>{const r=O.native.writeText(abs,ta.value);if(r.ok){text=ta.value;editing=false;O.toast('Сохранено',1200);paint();O.refreshFiles(false)}else O.toast(r.err||'Не удалось сохранить')}},'Сохранить')))}
+    actions.append(h('button',{class:'ibtn',title:'Спросить агента',onclick:()=>{O.addMention(abs,false);s.close()}},O.icon('at')),h('button',{class:'ibtn',title:'Копировать',onclick:()=>{O.native.copy(area?area.value:text);O.toast('Скопировано',1200)}},O.icon('copy')),
+      h('button',{class:'ibtn',title:editing?'Сохранить':'Редактировать',onclick:()=>{if(editing)save();else{editing=true;paint()}}},O.icon(editing?'check':'edit')));
+    if(editing){area=h('textarea',{class:'editor',spellcheck:'false'});area.value=text;body.append(area,h('div',{class:'cmdline'},h('button',{class:'btn grow',onclick:stopEdit},'Отмена'),h('button',{class:'btn pri grow',onclick:save},'Сохранить')))}
     else body.append(O.codeView(text,abs))};
   try{const r=await api('GET','/file/content?path='+encodeURIComponent(rel));
     if(r.type==='text'||typeof r.content==='string'&&r.encoding!=='base64')text=r.content;else if(r.encoding==='base64'&&(r.mimeType||'').startsWith('image/'))img='data:'+r.mimeType+';base64,'+r.content}
@@ -250,10 +271,23 @@ O.changesInit=root=>{
   const seg=h('div',{class:'seg',style:{margin:'8px 10px'}},h('button',{class:'on',onclick:e=>{chMode='session';mark(e.target);O.refreshChanges()}},O.tr('This session','Эта сессия')),h('button',{onclick:e=>{chMode='git';mark(e.target);O.refreshChanges()}},O.tr('Git status','Статус Git')));
   const mark=b=>{seg.querySelectorAll('button').forEach(x=>x.classList.toggle('on',x===b))};
   root.append(seg,chList);
-  bus.on('diff',sid=>{if(sid===S.sid)O.refreshChanges(true)});bus.on('open',()=>O.refreshChanges(true));bus.on('files',O.debounce(()=>O.refreshChanges(false),800))};
-O.changesCount=()=>(S.diffs[S.sid]||[]).length;
+  bus.on('diff',sid=>{if(sid===S.sid)O.refreshChanges(true)});bus.on('open',()=>O.refreshChanges(true));bus.on('files',O.debounce(()=>O.refreshChanges(false),800));
+  const again=O.debounce(sid=>{if(sid===S.sid&&chMode==='session')O.refreshChanges(true)},600);
+  bus.on('msg',again);bus.on('part',again)};
+// новое ядро не отдаёт правки всего чата одним списком — они лежат у каждого сообщения пользователя
+function sessionDiffs(){
+  const whole=S.diffs[S.sid]||[];if(whole.length)return whole;
+  const msgs=S.sid?O.visibleMsgs(S.sid):[],by=new Map();
+  for(const m of msgs)for(const f of((m.info.summary&&m.info.summary.diffs)||[])){
+    const was=by.get(f.file);
+    by.set(f.file,was?{file:f.file,additions:(was.additions||0)+(f.additions||0),deletions:(was.deletions||0)+(f.deletions||0),patch:[was.patch,f.patch].filter(Boolean).join('\n')}:f);
+  }
+  if(by.size)return[...by.values()];
+  return O.toolDiffs?O.toolDiffs(msgs):[];
+}
+O.changesCount=()=>sessionDiffs().length;
 O.refreshChanges=async local=>{chList.textContent='';
-  if(chMode==='session'){const d=S.diffs[S.sid]||[];
+  if(chMode==='session'){const d=sessionDiffs();
     if(!d.length)chList.append(h('div',{class:'mut',style:{padding:'24px',textAlign:'center'}},O.tr('No changes in this session yet','В этой сессии пока нет изменений')));
     d.forEach(f=>chList.append(h('button',{class:'li',onclick:()=>showDiff(f)},O.fileIcon(O.basename(f.file)),h('div',{class:'t'},h('b',null,O.basename(f.file)),h('span',null,O.dirname(f.file)==='.'?'':O.dirname(f.file))),
       h('span',{class:'s ok'},'+'+(f.additions||0)),h('span',{class:'s err'},'-'+(f.deletions||0)))))}

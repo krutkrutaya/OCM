@@ -94,6 +94,7 @@ O.openSettings=()=>{
         O.listRow('globe','English','English',curLang==='en'?O.icon('check','ok'):null,()=>pick('en'))));
     },'язык language'),
     setRow('mic',O.tr('Reply voice','Голос ответов'),(O.voiceName&&O.voiceName())||'',()=>O.openVoiceSettings&&O.openVoiceSettings(),'голос озвучка tts')));
+  body.append(h('div',{class:'lcs-grp'},O.toggleRow('check',O.tr('Self-check','Самопроверка'),O.tr('Liry tests her work and fixes bugs','Лири проверяет свою работу и чинит баги'),O.store.get('selfCheck',true),v=>O.store.set('selfCheck',v))));
   body.append(group(
     setRow('chip',O.tr('Models & providers','Модели и провайдеры'),modelName,()=>O.openModels(),'модели провайдеры api ключ'),
     setRow('plug',O.tr('Connectors','Коннекторы'),connN?String(connN):'',()=>O.openConnectors&&O.openConnectors(),'коннекторы mcp github'),
@@ -120,6 +121,12 @@ O.openSettings=()=>{
   sys.push(setRow('info',O.tr('About','О приложении'),'',()=>openAbout(),'о приложении'));
   sys.push(setRow('send',O.tr('Community','Сообщество'),'Telegram',()=>O.openUrl('https://t.me/OpenCodeMob'),'telegram сообщество'));
   body.append(group(...sys));
+  if(O.desktopApp){
+    // только телефонное: голос, звуки, разрешения, локальные модели, обновления APK; джейлбрейки на компьютер не переносим
+    const phone=/голос озвучка|звуки уведомления|разрешения файлы|локальные модели|обновления версия|джейлбрейк|профиль аккаунт/;
+    body.querySelectorAll('.lcs-row').forEach(r=>{if(phone.test(r.dataset.kw||''))r.remove()});
+    body.querySelectorAll('.lcs-grp:not(.lcs-head)').forEach(g=>{if(!g.querySelector('.lcs-row'))g.remove()});
+  }
 
   function openProfile(){
     const b=h('div');
@@ -152,17 +159,6 @@ O.openSettings=()=>{
   }
 };
 
-// Подэкран «Лири»: что показывает аватар и как себя ведёт.
-O.openLirySettings=()=>{
-  const b=h('div'),card=h('div',{class:'settings-card'});
-  card.append(
-    O.toggleRow('check',O.tr('Self-check','Самопроверка'),O.tr('Liry tests her work and fixes bugs','Лири тестирует свою работу, чинит баги и дорабатывает'),O.store.get('selfCheck',true),v=>O.store.set('selfCheck',v)),
-    O.toggleRow('star',O.tr('Animations','Анимации интерфейса'),O.tr('Opening windows, text, transitions','Окна, текст, переходы'),S.opts.anim!==false,v=>{S.opts.anim=v;O.saveOpts();O.applyAppearance()}),
-    O.toggleRow('wave',O.tr('Live background','Живой фон'),O.tr('Gray mass while the agent works','Серая масса, пока агент работает'),S.opts.aura!==false,v=>{S.opts.aura=v;O.saveOpts();O.applyAppearance()}),
-    O.toggleRow('bulb',O.tr('Word reveal','Проявление слов'),O.tr('Words fade in as the answer streams','Слова плавно появляются в ответе'),S.opts.reveal!==false,v=>{S.opts.reveal=v;O.saveOpts()}));
-  b.append(card);sub('Лири',b);
-};
-
 // ---- agents / rules upload ----
 function openAgents(){
   if(O.updateReadmeForModel) O.updateReadmeForModel();
@@ -173,8 +169,7 @@ function openAgents(){
   const body=h('div',null,
     T('Инструкции'),
     card(
-      O.listRow('doc','AGENTS.md','Инструкции для активной модели',O.icon('chevR'),()=>editFile(CFG+'/AGENTS.md','AGENTS.md')),
-      O.listRow('edit','README.md','Копия инструкций для агента',O.icon('chevR'),()=>editFile(CFG+'/README.md','README.md'))),
+      O.listRow('doc','AGENTS.md','Правила для Лири: свои допиши под блоком приложения',O.icon('chevR'),()=>editFile(CFG+'/AGENTS.md','AGENTS.md'))),
     T('Добавить файл'),
     card(
       up('Глобальные правила','AGENTS.md, действует во всех проектах','rules'),
@@ -196,7 +191,10 @@ function openAgents(){
         // a skill can be a folder with SKILL.md: open that file, no delete (built-in skills are rewritten at start)
         if(x.dir){
           const f=CFG+'/'+d+'/'+x.name+'/SKILL.md';
-          return O.listRow('doc',x.name,'Папка навыка',O.icon('chevR'),()=>editFile(f,x.name));
+          // встроенные навыки приложение пишет заново при запуске, удалять можно только свои
+          if((O.builtinSkills||[]).includes(x.name))return O.listRow('doc',x.name,'Встроенный навык',O.icon('chevR'),()=>editFile(f,x.name));
+          const rm=h('button',{class:'ibtn s',onclick:async e=>{e.stopPropagation();if(await O.confirm('Удалить навык '+x.name+'?','','Удалить',true)){O.native.fs('delete',CFG+'/'+d+'/'+x.name);draw();O.loadMeta()}}},O.icon('trash'));
+          return O.listRow('doc',x.name,'Навык',rm,()=>editFile(f,x.name));
         }
         const del=h('button',{class:'ibtn s',onclick:async e=>{e.stopPropagation();if(await O.confirm('Удалить '+x.name+'?','','Удалить',true)){O.native.fs('delete',CFG+'/'+d+'/'+x.name);draw();O.loadMeta()}}},O.icon('trash'));
         return O.listRow('doc',x.name,'',del,()=>editFile(CFG+'/'+d+'/'+x.name,x.name));
@@ -205,10 +203,10 @@ function openAgents(){
     });
   };
   draw();
-  O.on('picked',()=>{if(s.root.isConnected)draw()});
+  const off=O.on('picked',()=>{if(s.root.isConnected)draw();else off()});
 }
-function editFile(path,title){const r=O.native.readText(path);const ta=h('textarea',{class:'mono',rows:18});ta.value=r.ok?r.text:'';
-  const s=O.sheet(title,h('div',null,ta,h('button',{class:'btn pri wide',style:{marginTop:'8px'},onclick:()=>{const w=O.native.fs('mkdir',O.dirname(path));const x=O.native.writeText(path,ta.value);if(x.ok){O.toast('Сохранено',1200);s.close();O.loadMeta()}else O.toast(x.err||'Не удалось')}},'Сохранить')),{full:true})}
+function editFile(path,title){const r=O.native.readText(path);const ta=h('textarea',{class:'mono',rows:18});ta.value=r.ok?r.text:'';let saved=ta.value;
+  const s=O.sheet(title,h('div',null,ta,h('button',{class:'btn pri wide',style:{marginTop:'8px'},onclick:()=>{const w=O.native.fs('mkdir',O.dirname(path));const x=O.native.writeText(path,ta.value);if(x.ok){saved=ta.value;O.toast('Сохранено',1200);s.close();O.loadMeta()}else O.toast(x.err||'Не удалось')}},'Сохранить')),{full:true,guard:O.unsaved(()=>ta.value!==saved)})}
 
 // ---- MCP ----
 const MCP_ST={connected:['Подключён','ok'],needs_auth:['Нужна авторизация','warn'],needs_client_registration:['Нужен client ID','warn'],failed:['Ошибка','err'],disabled:['Отключён',''],pending:['Подключается','warn'],unknown:['Проверяется','warn']};
@@ -267,7 +265,7 @@ O.openMcp=async()=>{const body=h('div');const s=sub('Серверы MCP',body,{a
           {label:'Изменить',icon:'edit',fn:()=>edit(k)},
           e.type==='remote'?{label:'Сбросить вход',sub:'Удалить сохранённые токены',icon:'undo',fn:async()=>{try{await api('DELETE','/mcp/'+encN(k)+'/auth');O.toast('Вход сброшен',1200)}catch(er){O.toast(er.message)}draw()}}:null,
           {label:e.enabled===false?'Включить':'Отключить',icon:'play',fn:()=>{const cc=cfg.read();cc.obj.mcp[k].enabled=e.enabled===false;cfg.write(cc.obj);api('POST','/mcp/'+encN(k)+(e.enabled===false?'/connect':'/disconnect'),{}).catch(()=>{});draw()}},
-          {label:'Удалить',icon:'trash',danger:true,fn:()=>{const cc=cfg.read();delete cc.obj.mcp[k];cfg.write(cc.obj);api('POST','/mcp/'+encN(k)+'/disconnect',{}).catch(()=>{});api('DELETE','/mcp/'+encN(k)+'/auth').catch(()=>{});draw()}}].filter(Boolean))))});
+          {label:'Удалить',icon:'trash',danger:true,fn:async()=>{if(!await O.confirm('Удалить сервер '+k+'?','Настройки и вход этого сервера сотрутся.','Удалить',true))return;const cc=cfg.read();delete cc.obj.mcp[k];cfg.write(cc.obj);api('POST','/mcp/'+encN(k)+'/disconnect',{}).catch(()=>{});api('DELETE','/mcp/'+encN(k)+'/auth').catch(()=>{});draw()}}].filter(Boolean))))});
     body.append(restartBar())};
   const edit=name=>{const c=cfg.read();if(!c.obj)return O.toast('Сначала исправьте конфигурацию');const e=(name&&c.obj.mcp&&c.obj.mcp[name])||{type:'local',enabled:true};
     const nm=h('input',{placeholder:'имя, напр. context7'});nm.value=name||'';nm.disabled=!!name;
@@ -311,18 +309,18 @@ O.openPlugins=()=>{const body=h('div');const s=sub('Плагины',body);
     const inp=h('input',{class:'mono',placeholder:'npm-пакет, напр. opencode-gemini-auth',autocapitalize:'off',autocorrect:'off'});
     body.append(h('div',{class:'grp'},'Установленные (npm)'));
     if(!pl.length)body.append(h('div',{class:'mut',style:{padding:'8px'}},'Нет'));
-    pl.forEach((p,i)=>body.append(O.listRow('plug',Array.isArray(p)?p[0]:p,'',h('button',{class:'ibtn s',onclick:e=>{e.stopPropagation();const cc=cfg.read();cc.obj.plugin.splice(i,1);cfg.write(cc.obj);draw()}},O.icon('trash')))));
+    pl.forEach((p,i)=>body.append(O.listRow('plug',Array.isArray(p)?p[0]:p,'',h('button',{class:'ibtn s',onclick:async e=>{e.stopPropagation();if(!await O.confirm('Убрать плагин?',String(Array.isArray(p)?p[0]:p),'Убрать',true))return;const cc=cfg.read();cc.obj.plugin.splice(i,1);cfg.write(cc.obj);draw()}},O.icon('trash')))));
     body.append(h('div',{style:{display:'flex',gap:'6px',marginTop:'8px'}},inp,h('button',{class:'btn pri',onclick:()=>{const v=inp.value.trim();if(!v)return;const cc=cfg.read();cc.obj.plugin=(cc.obj.plugin||[]).concat([v]);cfg.write(cc.obj);draw()}},'Добавить')));
     body.append(h('div',{class:'grp'},'Локальные файлы'));const r=O.native.ls(CFG+'/plugins');
-    (r.items||[]).filter(x=>!x.dir).forEach(x=>body.append(O.listRow('code',x.name,'',h('button',{class:'ibtn s',onclick:e=>{e.stopPropagation();O.native.fs('delete',CFG+'/plugins/'+x.name);draw()}},O.icon('trash')))));
+    (r.items||[]).filter(x=>!x.dir).forEach(x=>body.append(O.listRow('code',x.name,'',h('button',{class:'ibtn s',onclick:async e=>{e.stopPropagation();if(!await O.confirm('Удалить '+x.name+'?','Файл плагина сотрётся с телефона.','Удалить',true))return;O.native.fs('delete',CFG+'/plugins/'+x.name);draw()}},O.icon('trash')))));
     body.append(h('button',{class:'btn wide',style:{marginTop:'8px'},onclick:()=>OC.pickFile('plugin','')},O.icon('up'),'Загрузить файл плагина (.js / .ts)'),
       h('div',{class:'note',style:{marginTop:'10px'}},'npm-плагины установятся автоматически при следующем запуске сервера.'),restartBar())};
-  draw();O.on('picked',()=>{if(s.root.isConnected)draw()})};
+  draw();const off=O.on('picked',()=>{if(s.root.isConnected)draw();else off()})};
 
 // ---- raw config ----
-function openConfig(){const c=cfg.read();const ta=h('textarea',{class:'mono',rows:20,spellcheck:'false'});ta.value=c.raw||'{\n}\n';
+function openConfig(){const c=cfg.read();const ta=h('textarea',{class:'mono',rows:20,spellcheck:'false'});ta.value=c.raw||'{\n}\n';let saved=ta.value;
   sub('opencode.json',h('div',null,c.err?h('div',{class:'errbox'},c.err):null,ta,h('button',{class:'btn pri wide',style:{marginTop:'8px'},onclick:()=>{try{O.parseJsonc(ta.value||'{}')}catch(e){return O.toast('Неверный JSON: '+e.message,4000)}
-    const w=cfg.write(ta.value);w.ok?O.toast('Сохранено',1200):O.toast(w.err||'Не удалось')}},'Сохранить'),restartBar()))}
+    const w=cfg.write(ta.value);if(w.ok)saved=ta.value;w.ok?O.toast('Сохранено',1200):O.toast(w.err||'Не удалось')}},'Сохранить'),restartBar()),{guard:O.unsaved(()=>ta.value!==saved)})}
 
 // ---- updates ----
 let updUI=null;
@@ -719,6 +717,42 @@ At the very end of EVERY response, you MUST output a separate line with line add
 +N -M
 (If no files were edited, output: +0 -0)`;
 
+// Наш блок помечен, всё вокруг него — текст пользователя и переживает перезапуски.
+const RULES_BEGIN = '<!-- liry:begin -->', RULES_END = '<!-- liry:end -->';
+O.mergeRules = (old, content) => {
+  const block = RULES_BEGIN + '\n' + content + '\n' + RULES_END;
+  const text = String(old || '');
+  const a = text.indexOf(RULES_BEGIN), b = text.indexOf(RULES_END);
+  if (a >= 0 && b > a) return text.slice(0, a) + block + text.slice(b + RULES_END.length);
+  // пустой файл или прежняя версия целиком от приложения
+  if (!text.trim() || /^# Liry Code (Environment|System Directives)/.test(text)) return block + '\n';
+  return text.replace(/\s+$/, '') + '\n\n' + block + '\n';
+};
+
+const desktopInstructions = () => {
+  const d = window.LiryDesktop || {};
+  const os = d.platform === 'win32' ? 'Windows' : d.platform === 'darwin' ? 'macOS' : 'Linux';
+  return `# Liry Code on the computer
+
+You are running inside **Liry Code** for ${os}. You work directly on the user's real computer, not in a sandbox.
+
+## Care with the user's files
+- Work inside the current project folder. Touch anything outside it only when the user asks for it.
+- Before deleting or overwriting files that you did not create, say what will be lost and wait for a yes.
+- ${os === 'Windows' ? 'The shell may be PowerShell or Git Bash: check which one you have before using shell-specific syntax.' : 'Use the tools that are already installed; ask before installing system packages.'}
+
+## In the app
+- Web preview button: \`<button data-action="preview" data-path="index.html">Открыть сайт</button>\`
+- Other buttons: \`<button data-action="new_chat">Новый чат</button>\`, \`<button data-action="files">Открыть Файлы</button>\`, \`<button data-action="term">Терминал</button>\`
+- Attached files arrive as absolute paths in the message. Read them from disk; never ask to upload them again.
+
+## Commands
+- Never let a command hang the session: set timeouts, use non-interactive flags, start servers in the background.
+
+## Diff statistics
+End every response with a separate line \`+N -M\` for lines added and removed (\`+0 -0\` if nothing changed).`;
+};
+
 O.updateReadmeForModel = (modelID) => {
   try {
     const curMid = modelID || (S.model ? S.model.modelID : null);
@@ -733,26 +767,14 @@ O.updateReadmeForModel = (modelID) => {
 
       content = `# Liry Code System Directives & Instructions (Active: ${curMid || 'Universal'})\n\n${jbSections}\n\n---\n\n${BASE_SYSTEM_INSTRUCTIONS}`;
     } else {
-      content = BASE_SYSTEM_INSTRUCTIONS;
+      content = O.desktopApp ? desktopInstructions() : BASE_SYSTEM_INSTRUCTIONS;
     }
 
-    const targets = [
-      CFG + '/AGENTS.md',
-      CFG + '/README.md',
-      '/root/AGENTS.md',
-      '/root/README.md'
-    ];
-    if (S.dir && S.dir !== '/root') {
-      targets.push(S.dir + '/AGENTS.md');
-      targets.push(S.dir + '/README.md');
-    }
-
-    targets.forEach(path => {
-      try {
-        O.native.fs('mkdir', O.dirname(path));
-        O.native.writeText(path, content);
-      } catch (_) {}
-    });
+    // Только конфиг приложения: раньше сюда же попадали README.md и AGENTS.md открытого проекта и затирались.
+    O.native.fs('mkdir', CFG);
+    const path = CFG + '/AGENTS.md';
+    const old = O.native.readText(path);
+    O.native.writeText(path, O.mergeRules(old && old.ok ? old.text : '', content));
   } catch (_) {}
 };
 

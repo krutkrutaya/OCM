@@ -74,6 +74,8 @@ object Runtime {
                 "create" -> { f.parentFile?.mkdirs(); check(f.createNewFile() || f.exists()) { "Cannot create file" } }
                 "rename" -> {
                     val dst = if (arg.startsWith("/")) hostPath(c, uid, arg) else File(f.parentFile, arg)
+                    // rename() молча затирает существующий файл — не даём
+                    check(!dst.exists() || dst.canonicalPath.equals(f.canonicalPath, ignoreCase = true)) { "Такое имя уже занято" }
                     check(f.renameTo(dst)) { "Cannot rename" }
                 }
                 "delete" -> rmrf(f)
@@ -725,7 +727,7 @@ object Runtime {
 
                 Do not generate, draw, or attach an image unless the user explicitly asked for one (a photo, illustration, logo, chart, diagram, or screenshot).
 
-                - If your model cannot generate images, say so in one line and offer a detailed drawing made with code.
+                - For a photo, illustration or art use the generate-image skill: the app may have image models connected. If there are none, say so and offer a drawing made with code.
                 - For charts, plots, diagrams, UI mockups and similar, write code (Python + Pillow / matplotlib, HTML + screenshot, etc.), render it to a real `.png` file, then embed it:
                   `![description](/absolute/path/to/file.png)`
                 - Keep the image in the workspace (or `/root/.cache/opencode-mob/media/`). Never invent paths.
@@ -825,7 +827,7 @@ You can embed interactive buttons in your markdown responses (the app renders cl
 - Attached files arrive as absolute paths in the message (for example `@/sdcard/Download/report.pdf`). Read them directly from disk; never ask the user to upload or re-send the file.
 - Do NOT generate images unless the user explicitly asks for a photo, illustration, chart, diagram, or screenshot.
 - For charts/diagrams, write code that renders a real PNG, then embed it: `![description](/absolute/path/file.png)`.
-- If your model cannot generate images, say so in one line and offer to draw a detailed picture with code. Never generate on your own initiative.
+- For a photo or illustration load the generate-image skill (the app may have image models connected). If there are none, say so in one line and offer to draw with code. Never generate on your own initiative.
 
 ## 6. Command Execution & Timeouts
 - Never let a command hang the session. Wrap slow commands: `timeout 120 <cmd>` (300 max unless the user asked for a build).
